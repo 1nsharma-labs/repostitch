@@ -1,0 +1,74 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+.material-symbols-outlined,
+.material-symbols-rounded,
+.material-symbols-sharp,
+.material-icons {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1 !important;
+  box-sizing: content-box;
+  overflow: hidden;
+  white-space: nowrap;
+  direction: ltr;
+  vertical-align: middle;
+}
+
+.dot-grid-bg {
+  background-image: radial-gradient(rgba(161, 161, 170, 0.16) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.canvas-dot-grid {
+  background-image: radial-gradient(rgba(161, 161, 170, 0.16) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
+
+.preview-dot-grid {
+  background-image: radial-gradient(rgba(161, 161, 170, 0.12) 1px, transparent 1px);
+  background-size: 14px 14px;
+}
+
+.tilted-frame {
+  transform: perspective(1400px) rotateX(2.5deg);
+  transform-origin: top center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tilted-frame {
+    transform: none;
+  }
+}
+
+/* React Flow Obsidian overrides */
+.react-flow__node {
+  cursor: pointer;
+}
+
+.react-flow__edge-path {
+  transition: stroke 150ms ease-out, stroke-width 150ms ease-out;
+}
+
+.react-flow__attribution {
+  display: none;
+}
+
+@keyframes stitchFlowDash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.stitch-edge-animated {
+  stroke-dasharray: 6 6;
+  animation: stitchFlowDash 1.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stitch-edge-animated {
+    animation: none;
+  }
+}
