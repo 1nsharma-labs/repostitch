@@ -86,9 +86,16 @@ function createBaseFiles(): FileSystemTree {
       file: {
         contents: `import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { fileURLToPath, URL } from 'node:url';
 
 export default defineConfig({
   plugins: [react()],
+  resolve: {
+    alias: {
+      '~': fileURLToPath(new URL('./src', import.meta.url)),
+      '@': fileURLToPath(new URL('./src', import.meta.url)),
+    },
+  },
 });
 `,
       },
@@ -163,6 +170,36 @@ body {
   font-family: Inter, system-ui, -apple-system, sans-serif;
 }
 `,
+          },
+        },
+        'styles.ts': {
+          file: {
+            contents: `// Fallback stub for ~/styles or @/styles imports
+export default {};
+`,
+          },
+        },
+        'styles.css': {
+          file: {
+            contents: `/* Fallback stylesheet for ~/styles.css imports */
+`,
+          },
+        },
+        styles: {
+          directory: {
+            'index.ts': {
+              file: {
+                contents: `// Fallback directory index stub for ~/styles imports
+export default {};
+`,
+              },
+            },
+            'index.css': {
+              file: {
+                contents: `/* Fallback stylesheet for ~/styles/index.css imports */
+`,
+              },
+            },
           },
         },
         'main.tsx': {
@@ -785,8 +822,8 @@ function tryPrepareLiveSource(
     .replace(/^['"]use client['"];?\s*/gm, '')
     .replace(/^['"]use server['"];?\s*/gm, '')
     .replace(/import\s+type\s+[\s\S]*?from\s+['"][^'"]+['"];?\s*/g, '')
-    // Strip side-effect CSS/asset imports
-    .replace(/^\s*import\s+['"][^'"]+\.(css|scss|sass|less|png|jpg|svg)['"];?\s*$/gm, '');
+    // Strip side-effect CSS/asset/styles imports (including extensionless ~/styles or ./styles)
+    .replace(/^\s*import\s+['"][^'"]+['"];?\s*$/gm, '');
 
   const stubs: StubFileEntry[] = [];
   let stubCounter = 0;
@@ -802,6 +839,8 @@ function tryPrepareLiveSource(
     'class-variance-authority': '../mocks/cva-clsx',
     '@/lib/utils': '../mocks/cva-clsx',
     '~/lib/utils': '../mocks/cva-clsx',
+    '~/styles': '../styles',
+    '@/styles': '../styles',
   };
 
   // Rewrite import clauses to built-in shims or generated per-import stubs
@@ -817,11 +856,23 @@ function tryPrepareLiveSource(
       if (knownShims[spec]) {
         return `import ${clause} from '${knownShims[spec]}';`;
       }
+      if (/^[~@]\//.test(spec) && /styles|css|scss|sass|less/i.test(spec)) {
+        return `import ${clause} from '../styles';`;
+      }
 
       // Generate a per-import stub for relative, alias, or external unbundled packages
       const stubFile = `stub_${sanitizeIdentifier(repo.slug)}_${idx}_${stubCounter++}.tsx`;
       stubs.push(generateStubForImport(stubFile, clause));
       return `import ${clause} from '../mocks/stubs/${stubFile.replace(/\.tsx$/, '')}';`;
+    }
+  );
+
+  // Rewrite re-exports (export ... from '~/...') to safe stubs so Vite import analysis never chokes
+  transformed = transformed.replace(
+    /^\s*export\s+(?:\*|\{[^}]*\})\s+from\s+['"]([^'"]+)['"]\s*;?\s*$/gm,
+    (_fullMatch, spec: string) => {
+      if (spec === 'react' || spec === 'lucide-react') return _fullMatch;
+      return '';
     }
   );
 
@@ -1582,14 +1633,24 @@ export function stitchAndRunInWebContainer(params: {
         })
       );
 
-      for (const dir of ['src/stitched', 'src/mocks/stubs']) {
+      for (const dir of ['src/stitched', 'src/mocks/stubs', 'src/styles']) {
         try {
           const existingFiles = await wc.fs.readdir(dir);
-          await Promise.all(existingFiles.map((f) => wc.fs.rm(`${dir}/${f}`, { force: true })));
+          if (dir !== 'src/styles') {
+            await Promise.all(existingFiles.map((f) => wc.fs.rm(`${dir}/${f}`, { force: true })));
+          }
         } catch {
           await wc.fs.mkdir(dir, { recursive: true });
         }
       }
+
+      // Ensure ~/styles and @/styles fallback stubs exist even on pre-booted containers
+      await Promise.all([
+        wc.fs.writeFile('src/styles.ts', '// Fallback stub for ~/styles or @/styles imports\nexport default {};\n'),
+        wc.fs.writeFile('src/styles.css', '/* Fallback stylesheet for ~/styles.css imports */\n'),
+        wc.fs.writeFile('src/styles/index.ts', '// Fallback directory index stub for ~/styles imports\nexport default {};\n'),
+        wc.fs.writeFile('src/styles/index.css', '/* Fallback stylesheet for ~/styles/index.css imports */\n'),
+      ]);
 
       const allStubs = preparedModules.flatMap((m) => m.stubs);
       await Promise.all(
