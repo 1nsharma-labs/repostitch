@@ -1011,10 +1011,17 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
         previewRefreshKey: prev.previewRefreshKey + 1,
       }));
-      get().appendLog(
-        'success',
-        `✓ Invented "${blueprint.productName}" (${blueprint.synthesizedBy === 'openrouter' ? `OpenRouter · ${blueprint.synthesizedModel || llmConfig.openRouterModel}` : blueprint.synthesizedBy === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Synthesizer'}${blueprint.retakeCount ? ` · ${blueprint.retakeCount} retakes` : ''})`
-      );
+      if (blueprint.synthesisError) {
+        get().appendLog(
+          'warning',
+          `! LLM synthesis fallback for "${blueprint.productName}": ${blueprint.synthesisError}`
+        );
+      } else {
+        get().appendLog(
+          'success',
+          `✓ Invented "${blueprint.productName}" (${blueprint.synthesizedBy === 'openrouter' ? `OpenRouter · ${blueprint.synthesizedModel || llmConfig.openRouterModel}` : blueprint.synthesizedBy === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Synthesizer'}${blueprint.retakeCount ? ` · ${blueprint.retakeCount} retakes` : ''})`
+        );
+      }
     } catch (err) {
       set({ isSynthesizing: false });
       const msg = err instanceof Error ? err.message : 'Synthesis failed';
@@ -1069,6 +1076,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           presetId: prev.designPresetId,
           source: result.source,
           modelId: result.modelId,
+          fallbackReason: result.fallbackReason,
           retakeCount: result.retakeCount ?? 0,
           retakeNotes: result.retakeNotes ?? [],
           timestamp: nowTime(),
@@ -1087,10 +1095,17 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         };
       });
 
-      get().appendLog(
-        'success',
-        `✓ Rendered ${targetSurface} design (${result.source === 'openrouter' ? `OpenRouter · ${result.modelId || llmConfig.openRouterModel}` : result.source === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'}${result.retakeCount ? ` · ${result.retakeCount} Tom/Jerry retakes` : ''})`
-      );
+      if (result.fallbackReason) {
+        get().appendLog(
+          'warning',
+          `! LLM UI call failed (${result.fallbackReason}) — rendered Local Synthesizer fallback for ${targetSurface}`
+        );
+      } else {
+        get().appendLog(
+          'success',
+          `✓ Rendered ${targetSurface} design (${result.source === 'openrouter' ? `OpenRouter · ${result.modelId || llmConfig.openRouterModel}` : result.source === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'}${result.retakeCount ? ` · ${result.retakeCount} Tom/Jerry retakes` : ''})`
+        );
+      }
     } catch (err) {
       set({ isGeneratingDesign: false });
       const msg = err instanceof Error ? err.message : 'Design generation failed';
@@ -1176,6 +1191,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           presetId: prev.designPresetId,
           source: result.source,
           modelId: result.modelId,
+          fallbackReason: result.fallbackReason,
           timestamp: nowTime(),
         };
         const updatedList = [...list, newEntry];
@@ -1192,7 +1208,14 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         };
       });
 
-      get().appendLog('success', `✓ Refined ${surface} UI → saved new version`);
+      if (result.fallbackReason) {
+        get().appendLog(
+          'warning',
+          `! LLM refinement failed (${result.fallbackReason}) — applied local refinement`
+        );
+      } else {
+        get().appendLog('success', `✓ Refined ${surface} UI → saved new version`);
+      }
     } catch (err) {
       set({ isGeneratingDesign: false });
       const msg = err instanceof Error ? err.message : 'Refinement failed';

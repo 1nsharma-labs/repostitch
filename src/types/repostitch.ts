@@ -178,6 +178,35 @@ export interface ProductScreenBrief {
   additionalNotes: string;
 }
 
+export interface LiveProjectFileNode {
+  path: string;
+  purpose: string;
+  ownerRepo: string;
+}
+
+export interface RepoWiringFlow {
+  sourceRepo: string;
+  targetLayer: string;
+  ownership: string;
+  dataFlow: string;
+}
+
+export interface LiveProjectArchitecture {
+  summary: string;
+  fileTree: LiveProjectFileNode[];
+  wiringFlows: RepoWiringFlow[];
+  dependencies: string[];
+  envChecklist: Array<{
+    key: string;
+    description: string;
+    required: boolean;
+  }>;
+  shippingSteps: Array<{
+    title: string;
+    commandOrAction: string;
+  }>;
+}
+
 export interface ProductBlueprint {
   productName: string;
   tagline: string;
@@ -185,10 +214,12 @@ export interface ProductBlueprint {
   coreProblemSolved: string;
   synthesizedBy: 'gemini' | 'openrouter' | 'local';
   synthesizedModel?: string;
+  synthesisError?: string;
   generatedAt: string;
   repoRoleMap: RepoRoleMapping[];
   fourZoneArchitecture?: FourZoneArchitecture;
   combinedDossierSummary?: string;
+  liveProjectArchitecture?: LiveProjectArchitecture;
   retakeCount?: number;
   retakeImprovements?: string[];
   swarmLog?: SwarmStepEntry[];
@@ -270,6 +301,7 @@ export interface StitchHtmlVersion {
   presetId: DesignPresetId;
   source: 'gemini' | 'openrouter' | 'local';
   modelId?: string;
+  fallbackReason?: string;
   retakeCount?: number;
   retakeNotes?: string[];
   timestamp: string;

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { buildDesignContract, DESIGN_PRESET_LIST } from '../../services/designPresets';
 import { injectGuaranteedBaseStyles } from '../../services/generativeUiEngine';
 import { formatProviderModelBadge } from '../../services/llmProvider';
+import { buildLiveProjectArchitecture } from '../../services/productSynthesizer';
 import {
   buildCombinedArchitectureDossierSummary,
   buildFourZoneArchitecture,
@@ -55,8 +56,10 @@ export function LivePreviewPane() {
   const [blueprintExpanded, setBlueprintExpanded] = useState(false);
   const [isContractOpen, setIsContractOpen] = useState(false);
   const [isDossierOpen, setIsDossierOpen] = useState(false);
+  const [isArchitectureOpen, setIsArchitectureOpen] = useState(false);
   const [copiedContract, setCopiedContract] = useState(false);
   const [copiedDossier, setCopiedDossier] = useState(false);
+  const [copiedArchitecture, setCopiedArchitecture] = useState(false);
   const [refinePrompt, setRefinePrompt] = useState('');
   const [swarmReplayActive, setSwarmReplayActive] = useState(false);
   const [replayStep, setReplayStep] = useState(0);
@@ -86,6 +89,13 @@ export function LivePreviewPane() {
     [productBlueprint.combinedDossierSummary, workspaceRepos, externalContextUrls]
   );
 
+  const liveProjectArchitecture = useMemo(
+    () =>
+      productBlueprint.liveProjectArchitecture ??
+      buildLiveProjectArchitecture(productBlueprint.productName, workspaceRepos),
+    [productBlueprint.liveProjectArchitecture, productBlueprint.productName, workspaceRepos]
+  );
+
   const activeSwarmLog =
     swarmSteps.length > 0 ? swarmSteps : productBlueprint.swarmLog ?? [];
 
@@ -107,6 +117,16 @@ export function LivePreviewPane() {
     }
     setCopiedDossier(true);
     setTimeout(() => setCopiedDossier(false), 1600);
+  };
+
+  const handleCopyArchitecture = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(liveProjectArchitecture, null, 2));
+    } catch {
+      // ignore
+    }
+    setCopiedArchitecture(true);
+    setTimeout(() => setCopiedArchitecture(false), 1600);
   };
 
   useEffect(() => {
@@ -444,6 +464,7 @@ export function LivePreviewPane() {
             onClick={() => {
               setIsContractOpen((v) => !v);
               setIsDossierOpen(false);
+              setIsArchitectureOpen(false);
             }}
             aria-expanded={isContractOpen}
             title="Inspect OpenDesign System Contract"
@@ -464,6 +485,7 @@ export function LivePreviewPane() {
             onClick={() => {
               setIsDossierOpen((v) => !v);
               setIsContractOpen(false);
+              setIsArchitectureOpen(false);
             }}
             aria-expanded={isDossierOpen}
             title="Inspect 4-Zone Architecture & Dense Repo Dossier"
@@ -477,6 +499,27 @@ export function LivePreviewPane() {
               account_tree
             </span>
             <span>4-Zone</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsArchitectureOpen((v) => !v);
+              setIsContractOpen(false);
+              setIsDossierOpen(false);
+            }}
+            aria-expanded={isArchitectureOpen}
+            title="Inspect Live Project File Tree, Repo Wiring & Shipping Checklist"
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
+              isArchitectureOpen
+                ? 'bg-success/15 border-success/60 text-success'
+                : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+              folder_code
+            </span>
+            <span>Arch / Ship</span>
           </button>
 
           <button
@@ -517,16 +560,23 @@ export function LivePreviewPane() {
               className="px-1.5 py-0.5 rounded-sm bg-primary-soft border border-primary/40 font-mono text-[10px] text-on-primary-soft shrink-0"
               title="AI Provider & Model used for this screen"
             >
-              {formatProviderModelBadge(
-                activeVersion?.source !== 'local'
-                  ? activeVersion?.source ?? productBlueprint.synthesizedBy
-                  : productBlueprint.synthesizedBy,
-                activeVersion?.modelId ?? productBlueprint.synthesizedModel
-              )}
+              {activeVersion?.source === 'openrouter' || activeVersion?.source === 'gemini'
+                ? formatProviderModelBadge(activeVersion.source, activeVersion.modelId)
+                : productBlueprint.synthesizedBy !== 'local'
+                  ? `${formatProviderModelBadge(productBlueprint.synthesizedBy, productBlueprint.synthesizedModel)} · Local UI`
+                  : 'Local Synthesizer'}
             </span>
             <span className="font-label text-label-md text-on-background truncate">
               {productBlueprint.productName}
             </span>
+            {(activeVersion?.fallbackReason || productBlueprint.synthesisError) && (
+              <span
+                title={activeVersion?.fallbackReason || productBlueprint.synthesisError}
+                className="px-1.5 py-0.5 rounded-sm bg-error/10 border border-error/40 font-mono text-[10px] text-error truncate max-w-[180px]"
+              >
+                LLM Fallback: {activeVersion?.fallbackReason || productBlueprint.synthesisError}
+              </span>
+            )}
             {totalRetakes > 0 && (
               <span className="px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-warning/40 font-mono text-[10px] text-warning shrink-0">
                 {totalRetakes} {totalRetakes === 1 ? 'retake' : 'retakes'}
@@ -937,6 +987,110 @@ export function LivePreviewPane() {
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {/* Live Project Architecture & Shipping Checklist Drawer */}
+        {isArchitectureOpen && (
+          <div className="px-3 pb-3 pt-2 border-t border-outline bg-surface-muted/90 space-y-3 text-xs max-h-80 overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-label text-label-md text-on-background truncate">
+                  Live Project Architecture &amp; Dev Readiness
+                </div>
+                <div className="font-mono text-[11px] text-on-surface-muted truncate">
+                  {liveProjectArchitecture.summary}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopyArchitecture()}
+                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
+              >
+                {copiedArchitecture ? 'Copied!' : 'Copy Arch JSON'}
+              </button>
+            </div>
+
+            {/* Project Tree & Repo-to-Role Wiring */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="p-2 rounded bg-surface border border-outline space-y-1.5">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-secondary">
+                  Project Structure &amp; File Tree ({liveProjectArchitecture.fileTree.length})
+                </div>
+                <div className="space-y-1">
+                  {liveProjectArchitecture.fileTree.map((node, idx) => (
+                    <div key={`${node.path}-${idx}`} className="font-mono text-[10px] leading-snug">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-on-surface font-medium truncate">{node.path}</span>
+                        <span className="text-on-primary-soft shrink-0">{node.ownerRepo}</span>
+                      </div>
+                      <div className="text-on-surface-muted truncate">{node.purpose}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="p-2 rounded bg-surface border border-outline space-y-1.5">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-on-primary-soft">
+                  Repo-to-Role Wiring &amp; State Flow
+                </div>
+                <div className="space-y-1.5">
+                  {liveProjectArchitecture.wiringFlows.map((flow, idx) => (
+                    <div key={`${flow.sourceRepo}-${idx}`} className="font-mono text-[10px] leading-snug">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-on-surface font-medium">{flow.sourceRepo}</span>
+                        <span className="text-secondary">{flow.targetLayer}</span>
+                      </div>
+                      <div className="text-on-surface-muted">{flow.ownership}</div>
+                      <div className="text-on-surface-muted/80">↳ {flow.dataFlow}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {/* Integration & Shipping Checklist */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="p-2 rounded bg-surface border border-outline space-y-1.5">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-warning">
+                  Dependencies &amp; .env Checklist
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {liveProjectArchitecture.dependencies.map((dep) => (
+                    <span
+                      key={dep}
+                      className="px-1.5 py-0.5 rounded bg-surface-muted border border-outline font-mono text-[10px] text-on-surface"
+                    >
+                      {dep}
+                    </span>
+                  ))}
+                </div>
+                <div className="space-y-1 pt-1">
+                  {liveProjectArchitecture.envChecklist.map((ev) => (
+                    <div key={ev.key} className="font-mono text-[10px] flex items-center justify-between gap-2">
+                      <span className="text-warning truncate">{ev.key}</span>
+                      <span className="text-on-surface-muted shrink-0">
+                        {ev.required ? 'required' : 'optional'}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="p-2 rounded bg-surface border border-outline space-y-1.5">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-success">
+                  Shipping Checklist
+                </div>
+                <div className="space-y-1">
+                  {liveProjectArchitecture.shippingSteps.map((step, idx) => (
+                    <div key={idx} className="font-mono text-[10px] leading-snug">
+                      <div className="text-on-surface">{step.title}</div>
+                      <code className="text-secondary">{step.commandOrAction}</code>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
         )}
       </div>

@@ -3,6 +3,7 @@ import JSZip from 'jszip';
 import { GitHubIcon } from '../Logo';
 import { useStitchStore } from '../../store/useStitchStore';
 import { generateStandaloneThreeSurfaceAppTsx } from '../../services/webcontainer';
+import { buildLiveProjectArchitecture } from '../../services/productSynthesizer';
 
 export function ExportShareModal() {
   const {
@@ -118,6 +119,49 @@ export function ExportShareModal() {
         zip.file(`screens/${surfaceKey}.html`, html);
       }
     });
+
+    const liveArch =
+      productBlueprint.liveProjectArchitecture ??
+      buildLiveProjectArchitecture(productBlueprint.productName, workspaceRepos);
+    zip.file(
+      'repostitch.architecture.json',
+      JSON.stringify(
+        {
+          productName: productBlueprint.productName,
+          tagline: productBlueprint.tagline,
+          liveProjectArchitecture: liveArch,
+          fourZoneArchitecture: productBlueprint.fourZoneArchitecture ?? null,
+        },
+        null,
+        2
+      )
+    );
+    const archMarkdown = [
+      `# ${productBlueprint.productName} — Architecture & Shipping Guide`,
+      '',
+      productBlueprint.tagline,
+      '',
+      '## Project Structure & File Tree',
+      ...liveArch.fileTree.map((n) => `- \`${n.path}\` (${n.ownerRepo}) — ${n.purpose}`),
+      '',
+      '## Repo-to-Role Wiring',
+      ...liveArch.wiringFlows.map(
+        (w) => `- **${w.sourceRepo}** → \`${w.targetLayer}\`: ${w.ownership} (${w.dataFlow})`
+      ),
+      '',
+      '## Environment Variables',
+      ...liveArch.envChecklist.map(
+        (e) => `- \`${e.key}\` (${e.required ? 'required' : 'optional'}) — ${e.description}`
+      ),
+      '',
+      '## Shipping Steps',
+      ...liveArch.shippingSteps.map((s) => `- ${s.title}: \`${s.commandOrAction}\``),
+    ].join('\n');
+    zip.file('ARCHITECTURE.md', archMarkdown);
+    zip.file(
+      '.env.example',
+      liveArch.envChecklist.map((e) => `# ${e.description}\n${e.key}=`).join('\n\n') + '\n'
+    );
 
     const blob = await zip.generateAsync({ type: 'blob' });
     const url = URL.createObjectURL(blob);

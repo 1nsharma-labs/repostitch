@@ -13,12 +13,14 @@ import {
   hasActiveLlmKey,
   type LlmConfig,
 } from './llmProvider';
+import { buildLiveProjectArchitecture } from './productSynthesizer';
 import { getOrBuildRepoDossier } from './slashGraphDossier';
 
 export interface GeneratedDesignResult {
   html: string;
   source: 'gemini' | 'openrouter' | 'local';
   modelId?: string;
+  fallbackReason?: string;
   retakeCount?: number;
   retakeNotes?: string[];
 }
@@ -323,28 +325,56 @@ export function buildLocalStitchHtml(params: {
   const sparklineSvg = (color: string) =>
     `<svg width="72" height="22" viewBox="0 0 72 22" fill="none" aria-hidden="true"><polyline points="2,18 14,13 26,16 38,8 50,11 62,4 70,6" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
+  const liveArch =
+    blueprint.liveProjectArchitecture ??
+    buildLiveProjectArchitecture(blueprint.productName, repos);
+
   const surfaceBody =
     surface === 'landing'
       ? `
     <main class="landing-main">
-      <section class="hero">
-        <span class="pill mono" style="color:var(--primary)">
-          ${SVG_ICONS.sparkles}
-          <span>${escapeHtml(blueprint.targetAudience)}</span>
-        </span>
-        <h1>${safeHero}</h1>
-        <p>${safeSubHero}</p>
-        <form id="waitlist-form" class="waitlist-form">
-          <input id="waitlist-email" class="input mono" type="email" required placeholder="engineer@company.dev" style="width:240px" />
-          <button type="submit" class="btn btn-primary">
-            <span id="waitlist-cta">${escapeHtml(blueprint.landing.primaryCta)}</span>
-          </button>
-          <button id="landing-demo-btn" type="button" class="btn btn-ghost">
-            ${SVG_ICONS.play}
-            <span>${escapeHtml(blueprint.landing.secondaryCta)}</span>
-          </button>
-        </form>
-        <div id="waitlist-status" class="mono hidden" style="font-size:12px;color:var(--secondary)"></div>
+      <section class="hero bento-grid" style="text-align:left;align-items:stretch;padding:26px 24px;">
+        <div class="bento-wide" style="display:flex;flex-direction:column;justify-content:center;gap:14px;">
+          <span class="pill mono" style="color:var(--primary);align-self:flex-start;">
+            ${SVG_ICONS.sparkles}
+            <span>${escapeHtml(blueprint.targetAudience)}</span>
+          </span>
+          <h1 style="margin:0;">${safeHero}</h1>
+          <p style="margin:0;max-width:560px;">${safeSubHero}</p>
+          <form id="waitlist-form" class="waitlist-form" style="justify-content:flex-start;">
+            <input id="waitlist-email" class="input mono" type="email" required placeholder="engineer@company.dev" style="width:230px" />
+            <button type="submit" class="btn btn-primary">
+              <span id="waitlist-cta">${escapeHtml(blueprint.landing.primaryCta)}</span>
+            </button>
+            <button id="landing-demo-btn" type="button" class="btn btn-ghost">
+              ${SVG_ICONS.play}
+              <span>${escapeHtml(blueprint.landing.secondaryCta)}</span>
+            </button>
+          </form>
+          <div id="waitlist-status" class="mono hidden" style="font-size:12px;color:var(--secondary)"></div>
+        </div>
+
+        <div class="bento-narrow stack-item" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;background:var(--bg);padding:14px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <span class="mono" style="font-size:11px;color:var(--secondary)">LIVE ARCHITECTURE TREE</span>
+            <span class="badge-tag mono">${liveArch.fileTree.length} files</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:5px;">
+            ${liveArch.fileTree
+              .slice(0, 5)
+              .map(
+                (fn) => `
+            <div class="mono" style="font-size:10px;display:flex;justify-content:space-between;gap:6px;padding:4px 6px;border-radius:6px;background:var(--surface);border:1px solid var(--border);">
+              <span style="color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(fn.path)}</span>
+              <span style="color:var(--primary);flex-shrink:0;">${escapeHtml(fn.ownerRepo.split('/').pop() || fn.ownerRepo)}</span>
+            </div>`
+              )
+              .join('')}
+          </div>
+          <div class="mono" style="font-size:10px;color:var(--muted);border-top:1px solid var(--border);padding-top:8px;">
+            ${escapeHtml(liveArch.summary)}
+          </div>
+        </div>
       </section>
 
       <section class="bento-grid" id="architecture-interactive">
@@ -745,12 +775,30 @@ export function buildLocalStitchHtml(params: {
         <div class="dash-panel" data-dash-panel="0" style="display:flex;flex-direction:column;gap:14px;">
           <section class="toolbar-row">
             <input id="module-search" class="input mono" type="search" placeholder="Filter stitched modules, APIs, or agents..." style="flex:1;min-width:200px" />
+            <div style="display:flex;flex-wrap:wrap;gap:5px;">
+              ${['All', ...Array.from(new Set(repos.map((r) => r.architectureLayer)))]
+                .map(
+                  (layer, idx) => `
+              <button type="button" data-layer-filter="${escapeHtml(layer)}" class="dash-layer-pill btn ${idx === 0 ? 'btn-primary' : 'btn-ghost'} mono" style="padding:4px 9px;font-size:10px;">
+                ${escapeHtml(layer)}
+              </button>`
+                )
+                .join('')}
+            </div>
             <span id="active-section-label" class="mono" style="font-size:11px;color:var(--muted)">
               View: Overview
             </span>
           </section>
 
           <section id="modules-grid" class="grid-2"></section>
+
+          <section id="dash-inspector-drawer" class="card hidden" style="border-color:var(--secondary);display:flex;flex-direction:column;gap:8px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <strong id="inspector-drawer-title" class="mono" style="font-size:12px;color:var(--secondary)">Module Wiring Inspector</strong>
+              <button id="close-inspector-drawer" type="button" class="btn btn-ghost mono" style="padding:3px 8px;font-size:10px;">Close</button>
+            </div>
+            <div id="inspector-drawer-body" class="mono" style="font-size:11px;color:var(--muted);line-height:1.6;"></div>
+          </section>
 
           <section class="card" style="display:flex;flex-direction:column;gap:10px;">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
@@ -770,8 +818,51 @@ export function buildLocalStitchHtml(params: {
           </section>
         </div>
 
-        <!-- Panel 1: Modules & APIs -->
+        <!-- Panel 1: Project Tree & Wiring -->
         <div class="dash-panel hidden" data-dash-panel="1" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="card">
+            <div class="section-head">
+              <h2>Repo-to-Role Architecture &amp; Wiring Flows</h2>
+              <span class="badge-tag mono">${liveArch.wiringFlows.length} wired layers</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              ${liveArch.wiringFlows
+                .map(
+                  (wf) => `
+              <div class="stack-item" style="display:flex;flex-direction:column;gap:4px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <strong class="mono" style="font-size:11px;color:var(--text)">${escapeHtml(wf.sourceRepo)}</strong>
+                  <span class="badge-tag mono" style="color:var(--secondary)">${escapeHtml(wf.targetLayer)}</span>
+                </div>
+                <div style="font-size:12px;color:var(--text)">${escapeHtml(wf.ownership)}</div>
+                <div class="mono" style="font-size:10px;color:var(--muted)">Flow: ${escapeHtml(wf.dataFlow)}</div>
+              </div>`
+                )
+                .join('')}
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="section-head">
+              <h2>Generated Project File Tree</h2>
+              <span class="badge-tag mono">${liveArch.fileTree.length} files</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              ${liveArch.fileTree
+                .map(
+                  (ft) => `
+              <div class="stack-item mono" style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;">
+                <span style="color:var(--secondary)">${escapeHtml(ft.path)}</span>
+                <span style="color:var(--muted);font-size:10px;">${escapeHtml(ft.ownerRepo)}</span>
+              </div>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel 2: API & Telemetry -->
+        <div class="dash-panel hidden" data-dash-panel="2" style="display:flex;flex-direction:column;gap:12px;">
           <div class="card">
             <div class="section-head">
               <h2>Detected Routes &amp; API Surface</h2>
@@ -802,38 +893,61 @@ export function buildLocalStitchHtml(params: {
             </table>
             <div id="probe-output" class="mono hidden" style="margin-top:10px;font-size:11px;color:var(--secondary)"></div>
           </div>
-        </div>
 
-        <!-- Panel 2: Telemetry & Runs -->
-        <div class="dash-panel hidden" data-dash-panel="2" style="display:flex;flex-direction:column;gap:12px;">
           <div class="card">
             <div class="section-head">
               <h2>Swarm &amp; Module Execution Telemetry</h2>
               ${sparklineSvg(t.primary)}
             </div>
-            <div class="console-box mono" style="max-height:220px;">
+            <div class="console-box mono" style="max-height:180px;">
               <div>[Scout] Indexed ${repos.length} repositories across ${Array.from(new Set(repos.map((r) => r.architectureLayer))).join(', ')}</div>
-              <div>[Architect] Verified OpenDesign tokens &amp; 4-Zone Architecture</div>
+              <div>[Architect] Built live project tree (${liveArch.fileTree.length} files, ${liveArch.dependencies.length} deps)</div>
               <div>[Inventor] Synthesized ${safeProduct} multi-screen product blueprint</div>
               <div>[Runtime] Ready for browser interactive execution</div>
             </div>
           </div>
         </div>
 
-        <!-- Panel 3: Settings / Env -->
+        <!-- Panel 3: Env & Ship -->
         <div class="dash-panel hidden" data-dash-panel="3" style="display:flex;flex-direction:column;gap:12px;">
           <div class="card">
             <div class="section-head">
-              <h2>Environment &amp; Runtime Keys</h2>
-              <span class="badge-tag mono">${allEnvVars.length} env keys</span>
+              <h2>Environment &amp; Dependencies Checklist</h2>
+              <span class="badge-tag mono">${liveArch.envChecklist.length} env keys</span>
             </div>
-            <div style="display:flex;flex-direction:column;gap:8px;">
-              ${(allEnvVars.length > 0 ? allEnvVars : ['NEXT_PUBLIC_APP_URL', 'OPENAI_API_KEY', 'DATABASE_URL'])
+            <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+              ${liveArch.envChecklist
                 .map(
                   (ev) => `
               <div class="stack-item" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                <span class="mono" style="font-size:11px;color:var(--text)">${escapeHtml(ev)}</span>
-                <span class="badge-tag mono" style="color:var(--secondary)">MOCKED_IN_BROWSER</span>
+                <div>
+                  <div class="mono" style="font-size:11px;color:var(--text)">${escapeHtml(ev.key)}</div>
+                  <div style="font-size:10px;color:var(--muted)">${escapeHtml(ev.description)}</div>
+                </div>
+                <span class="badge-tag mono" style="color:${ev.required ? 'var(--primary)' : 'var(--secondary)'}">${ev.required ? 'REQUIRED' : 'OPTIONAL'}</span>
+              </div>`
+                )
+                .join('')}
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${liveArch.dependencies
+                .map((dep) => `<span class="badge-tag mono">${escapeHtml(dep)}</span>`)
+                .join('')}
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="section-head">
+              <h2>Shipping Commands</h2>
+              <span class="badge-tag mono">Ready to Deploy</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;">
+              ${liveArch.shippingSteps
+                .map(
+                  (step) => `
+              <div class="stack-item mono" style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;">
+                <span style="color:var(--muted)">${escapeHtml(step.title)}</span>
+                <code style="color:var(--secondary)">${escapeHtml(step.commandOrAction)}</code>
               </div>`
                 )
                 .join('')}
@@ -1033,20 +1147,25 @@ export function buildLocalStitchHtml(params: {
   <script>
     const REPOS = ${JSON.stringify(repoPayload)};
     const TOKENS = ${JSON.stringify(t)};
+    const WIRING_FLOWS = ${JSON.stringify(liveArch.wiringFlows)};
+    let activeLayerFilter = 'All';
 
     function renderModules(query = '') {
       const grid = document.getElementById('modules-grid');
       if (!grid) return;
       const q = query.trim().toLowerCase();
-      const filtered = REPOS.filter((r) =>
-        !q ||
-        r.slug.toLowerCase().includes(q) ||
-        r.stack.toLowerCase().includes(q) ||
-        r.layer.toLowerCase().includes(q) ||
-        r.modules.some((m) => m.name.toLowerCase().includes(q))
-      );
+      const filtered = REPOS.filter((r) => {
+        const layerMatch = activeLayerFilter === 'All' || r.layer === activeLayerFilter;
+        const textMatch =
+          !q ||
+          r.slug.toLowerCase().includes(q) ||
+          r.stack.toLowerCase().includes(q) ||
+          r.layer.toLowerCase().includes(q) ||
+          r.modules.some((m) => m.name.toLowerCase().includes(q));
+        return layerMatch && textMatch;
+      });
 
-      grid.innerHTML = filtered.map((repo) => {
+      grid.innerHTML = filtered.map((repo, idx) => {
         const pills = repo.modules.slice(0, 4).map((m) =>
           '<button type="button" data-run-mod="' + repo.slug + '::' + m.name + '" class="mod-pill mono">' +
             '<span style="color:' + TOKENS.secondary + '">[' + m.kind.toUpperCase() + ']</span> ' + m.name +
@@ -1060,6 +1179,9 @@ export function buildLocalStitchHtml(params: {
           '</div>' +
           '<p style="margin:0;font-size:12px;line-height:1.5;color:' + TOKENS.mutedText + '">' + (repo.description || 'Connected repository module') + '</p>' +
           '<div class="mod-pills">' + (pills || '<span class="mono" style="font-size:11px;color:' + TOKENS.mutedText + '">Core repository linked</span>') + '</div>' +
+          '<div style="display:flex;justify-content:flex-end;margin-top:10px;padding-top:8px;border-top:1px solid ' + TOKENS.border + ';">' +
+            '<button type="button" data-inspect-repo="' + repo.slug + '" class="inspect-mod-btn btn btn-ghost mono" style="padding:4px 9px;font-size:10px;">Inspect Wiring #' + (idx + 1) + ' →</button>' +
+          '</div>' +
         '</article>';
       }).join('');
 
@@ -1075,9 +1197,51 @@ export function buildLocalStitchHtml(params: {
           }
         });
       });
+
+      document.querySelectorAll('.inspect-mod-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const slug = btn.getAttribute('data-inspect-repo');
+          const drawer = document.getElementById('dash-inspector-drawer');
+          const title = document.getElementById('inspector-drawer-title');
+          const body = document.getElementById('inspector-drawer-body');
+          const repo = REPOS.find((r) => r.slug === slug);
+          const flow = WIRING_FLOWS.find((w) => w.sourceRepo === slug);
+          if (drawer && title && body && repo) {
+            title.textContent = 'Wiring Inspector · ' + repo.slug;
+            body.innerHTML =
+              '<div><strong style="color:' + TOKENS.text + '">Ownership:</strong> ' + (flow ? flow.ownership : repo.layer) + '</div>' +
+              '<div><strong style="color:' + TOKENS.text + '">Data Flow:</strong> ' + (flow ? flow.dataFlow : 'Zustand state adapter') + '</div>' +
+              '<div><strong style="color:' + TOKENS.text + '">Routes:</strong> ' + (repo.routes.length ? repo.routes.join(', ') : '/workspace') + '</div>' +
+              '<div><strong style="color:' + TOKENS.text + '">Schemas:</strong> ' + (repo.schemas.length ? repo.schemas.join(', ') : 'CoreConfig') + '</div>';
+            drawer.classList.remove('hidden');
+          }
+        });
+      });
     }
 
     renderModules();
+
+    document.querySelectorAll('.dash-layer-pill').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        activeLayerFilter = btn.getAttribute('data-layer-filter') || 'All';
+        document.querySelectorAll('.dash-layer-pill').forEach((b) => {
+          b.classList.remove('btn-primary');
+          b.classList.add('btn-ghost');
+        });
+        btn.classList.remove('btn-ghost');
+        btn.classList.add('btn-primary');
+        const q = (document.getElementById('module-search') && document.getElementById('module-search').value) || '';
+        renderModules(q);
+      });
+    });
+
+    const closeDrawerBtn = document.getElementById('close-inspector-drawer');
+    if (closeDrawerBtn) {
+      closeDrawerBtn.addEventListener('click', () => {
+        const drawer = document.getElementById('dash-inspector-drawer');
+        if (drawer) drawer.classList.add('hidden');
+      });
+    }
 
     function renderLandingRepoDetail(idx) {
       const box = document.getElementById('landing-repo-detail');
@@ -1532,7 +1696,8 @@ CRITICAL Self-Containment & Styling Requirements:
       retakeCount: audited.retakeCount,
       retakeNotes: audited.retakeNotes,
     };
-  } catch {
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'LLM UI generation failed';
     const audited = auditAndRetakeHtml({
       html: buildLocalStitchHtml({ blueprint, repos, surface, presetId }),
       blueprint,
@@ -1543,6 +1708,7 @@ CRITICAL Self-Containment & Styling Requirements:
     return {
       html: audited.html,
       source: 'local',
+      fallbackReason: reason,
       retakeCount: audited.retakeCount,
       retakeNotes: audited.retakeNotes,
     };
@@ -1683,10 +1849,12 @@ Instructions:
       source: completion.provider,
       modelId: completion.model,
     };
-  } catch {
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : 'LLM refinement failed';
     return {
       html: applyLocalRefinement(currentHtml, instruction, repos, surface, blueprint, presetId),
       source: 'local',
+      fallbackReason: reason,
     };
   }
 }

@@ -1,10 +1,13 @@
 import type {
   DesignPresetId,
   ExternalContextUrl,
+  LiveProjectArchitecture,
+  LiveProjectFileNode,
   ProductBlueprint,
   ProductScreenBrief,
   RepoItem,
   RepoRoleMapping,
+  RepoWiringFlow,
   SwarmStepEntry,
 } from '../types/repostitch';
 import { buildDesignContract } from './designPresets';
@@ -94,6 +97,147 @@ function inferRepoRole(ctx: RepoEnrichedContext, index: number): { role: string;
   return {
     role: index === 0 ? 'Core Application Shell' : `Feature Module #${index + 1}`,
     contribution: ctx.description || `Integrates ${ctx.selectedComponents.join(', ') || ctx.framework} capabilities.`,
+  };
+}
+
+export function buildLiveProjectArchitecture(
+  productName: string,
+  repos: RepoItem[],
+  contexts: RepoEnrichedContext[] = []
+): LiveProjectArchitecture {
+  const fileTree: LiveProjectFileNode[] = [];
+  const wiringFlows: RepoWiringFlow[] = [];
+  const depSet = new Set<string>(['react', 'react-dom', 'vite', 'tailwindcss', 'lucide-react', 'zustand']);
+  const envMap = new Map<string, { description: string; required: boolean }>();
+
+  repos.forEach((repo, idx) => {
+    const dossier = getOrBuildRepoDossier(repo);
+    const ctx = contexts.find((c) => c.slug.toLowerCase() === repo.slug.toLowerCase());
+    const inferred = inferRepoRole(
+      ctx ?? {
+        slug: repo.slug,
+        description: repo.description,
+        topics: repo.topics ?? [],
+        readmeExcerpt: repo.readmeSummary ?? '',
+        selectedComponents: repo.components
+          .filter((c) => c.selected && !c.isPlaceholder)
+          .map((c) => c.name),
+        framework: repo.framework,
+        architectureLayer: repo.architectureLayer,
+      },
+      idx
+    );
+
+    const shortSlug = (repo.repo || repo.slug.split('/').pop() || `module${idx + 1}`)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-');
+
+    const layerLower = repo.architectureLayer.toLowerCase();
+    let folder = `src/modules/${shortSlug}`;
+    let ownership = inferred.role;
+    let dataFlow = `Dispatches user actions via ${repo.framework} adapter into shared app state`;
+
+    if (layerLower.includes('ui')) {
+      if (/canvas|draw|tldraw|excalidraw|flow/.test(`${repo.slug} ${repo.description}`.toLowerCase())) {
+        folder = 'src/components/canvas';
+        ownership = 'Interactive spatial canvas & node state';
+        dataFlow = 'Canvas viewport events -> Zustand store -> syncs AI & preview state';
+      } else {
+        folder = 'src/components/shell';
+        ownership = 'Design tokens, layout shell & UI primitives';
+        dataFlow = 'Provides accessible UI primitives & Tailwind tokens to all feature views';
+      }
+    } else if (layerLower.includes('agent')) {
+      folder = 'src/components/chat';
+      ownership = 'AI prompt orchestration & streaming agent responses';
+      dataFlow = 'User prompt -> Agent/LLM stream -> updates workspace & canvas state';
+      depSet.add('ai');
+    } else if (layerLower.includes('api')) {
+      folder = 'src/services/api';
+      ownership = 'Backend API routes, auth session & request bridge';
+      dataFlow = `Routes (${dossier.routes.slice(0, 2).join(', ') || '/api/*'}) <-> typed client bridge`;
+    } else if (layerLower.includes('mcp') || layerLower.includes('tool')) {
+      folder = 'src/services/tools';
+      ownership = 'MCP tool registry & external capability adapters';
+      dataFlow = 'Agent tool call -> typed MCP schema validation -> structured action result';
+    } else {
+      folder = 'src/lib/data';
+      ownership = 'Schemas, persistence & domain models';
+      dataFlow = `Models (${dossier.schemas.slice(0, 2).join(', ') || 'AppState'}) <-> client store & API`;
+    }
+
+    const firstComp = repo.components.find((c) => c.selected && !c.isPlaceholder);
+    fileTree.push({
+      path: `${folder}/${firstComp ? firstComp.name.replace(/\s+/g, '') + '.tsx' : 'index.ts'}`,
+      purpose: inferred.contribution,
+      ownerRepo: repo.slug,
+    });
+
+    wiringFlows.push({
+      sourceRepo: repo.slug,
+      targetLayer: repo.architectureLayer,
+      ownership,
+      dataFlow,
+    });
+
+    for (const ev of dossier.envVars) {
+      if (!envMap.has(ev)) {
+        envMap.set(ev, {
+          description: `Required by ${repo.slug} (${repo.framework})`,
+          required: !/optional|debug|mock/i.test(ev),
+        });
+      }
+    }
+
+    if (/next/i.test(repo.framework)) depSet.add('next');
+    if (/vue/i.test(repo.framework)) depSet.add('vue');
+    if (/python/i.test(repo.framework)) depSet.add('fastapi (python service)');
+    if (/tldraw/i.test(repo.slug)) depSet.add('tldraw');
+    if (/excalidraw/i.test(repo.slug)) depSet.add('@excalidraw/excalidraw');
+    if (/supabase/i.test(repo.slug)) depSet.add('@supabase/supabase-js');
+    if (/xyflow|reactflow/i.test(repo.slug)) depSet.add('@xyflow/react');
+  });
+
+  fileTree.push(
+    {
+      path: 'src/lib/state/useAppStore.ts',
+      purpose: `Unified Zustand store bridging events across ${repos.length} stitched repositories`,
+      ownerRepo: 'repostitch/core',
+    },
+    {
+      path: '.env.example',
+      purpose: 'Environment configuration template inferred from stitched repo dossiers',
+      ownerRepo: 'repostitch/core',
+    }
+  );
+
+  if (envMap.size === 0) {
+    envMap.set('VITE_APP_NAME', {
+      description: `Display title for ${productName}`,
+      required: false,
+    });
+    envMap.set('VITE_API_BASE_URL', {
+      description: 'Optional API origin (defaults to browser mock bridge when omitted)',
+      required: false,
+    });
+  }
+
+  return {
+    summary: `${productName} wires ${repos.length} repositories into a modular Vite + React + Zustand architecture with clear UI, state, and API boundaries.`,
+    fileTree,
+    wiringFlows,
+    dependencies: Array.from(depSet),
+    envChecklist: Array.from(envMap.entries()).map(([key, meta]) => ({
+      key,
+      description: meta.description,
+      required: meta.required,
+    })),
+    shippingSteps: [
+      { title: '1. Install unified workspace dependencies', commandOrAction: 'npm install' },
+      { title: '2. Configure environment variables', commandOrAction: 'cp .env.example .env.local' },
+      { title: '3. Start local stitched dev server', commandOrAction: 'npm run dev' },
+      { title: '4. Build & deploy production bundle', commandOrAction: 'npm run build && npx vercel --prod' },
+    ],
   };
 }
 
@@ -248,6 +392,43 @@ export function buildLocalBlueprint(
         action: ctx.selectedComponents[0] || inferRepoRole(ctx, idx).role,
       })),
     },
+    liveProjectArchitecture: buildLiveProjectArchitecture(
+      productName,
+      normalized.map((ctx) => ({
+        id: ctx.slug,
+        slug: ctx.slug,
+        owner: ctx.slug.split('/')[0] || 'github',
+        repo: ctx.slug.split('/')[1] || ctx.slug,
+        url: `https://github.com/${ctx.slug}`,
+        stars: 0,
+        starsFormatted: '0',
+        defaultBranch: 'main',
+        branches: ['main'],
+        selectedBranch: 'main',
+        versionLabel: 'main',
+        framework: (ctx.framework as RepoItem['framework']) || 'TypeScript',
+        architectureLayer: (ctx.architectureLayer as RepoItem['architectureLayer']) || 'UI / Edge',
+        detectedStacks: [ctx.framework],
+        accent: 'primary',
+        isPublic: true,
+        description: ctx.description,
+        topics: ctx.topics,
+        components: ctx.selectedComponents.map((name) => ({
+          id: `${ctx.slug}::${name}`,
+          name,
+          filePath: `src/${name}.tsx`,
+          sizeKb: 8,
+          selected: true,
+          category: 'ui',
+          propsContract: {},
+        })),
+        mockDataMode: true,
+        inheritTailwindTokens: true,
+        overrideDarkTheme: false,
+        fetchStatus: 'preset',
+      })),
+      normalized
+    ),
   };
 }
 
@@ -446,6 +627,12 @@ export async function synthesizeProductBlueprint(params: {
 
   // STAGE 3: INVENTOR
   let draftBlueprint = buildLocalBlueprint(projectTitle, contexts, productBrief);
+  const localLiveArch = buildLiveProjectArchitecture(draftBlueprint.productName, repos, contexts);
+  draftBlueprint = {
+    ...draftBlueprint,
+    liveProjectArchitecture: localLiveArch,
+  };
+  let synthesisError: string | undefined;
 
   if (hasActiveLlmKey(resolvedConfig)) {
     try {
@@ -453,7 +640,7 @@ export async function synthesizeProductBlueprint(params: {
         ? `\nUser Product & Screen Brief:\n- Product Goal: ${productBrief.productGoal}\n- Target Audience: ${productBrief.targetAudience}\n- Requested Screens: ${productBrief.selectedScreens.join(', ')}\n- Extra Guidance: ${productBrief.additionalNotes || 'None'}\n`
         : '';
 
-      const prompt = `You are the Inventor Agent in a Goal-Retaker Swarm. Given these stitched GitHub repositories, the User Product Brief, and the OpenDesign Contract, invent a cohesive, realistic software product across multiple screens (Landing Page, Dashboard, Mobile App, Onboarding/Auth, Pricing/Workflow).
+      const prompt = `You are a Principal Product & Frontend Architect in a Goal-Retaker Swarm. Given these stitched GitHub repositories, the User Product Brief, and the OpenDesign Contract, invent a cohesive, realistic software product across multiple screens AND define its concrete live-project architecture (file tree, repo-to-role wiring, and shipping checklist).
 ${briefSection}
 OpenDesign Contract:
 ${JSON.stringify(contract, null, 2)}
@@ -474,6 +661,14 @@ Return ONLY valid JSON matching this exact schema:
   "targetAudience": "string",
   "coreProblemSolved": "string",
   "repoRoleMap": [{ "slug": "owner/repo", "role": "string", "contribution": "string" }],
+  "liveProjectArchitecture": {
+    "summary": "string (how the stitched repos fit together into a single runnable repo)",
+    "fileTree": [{ "path": "src/components/canvas/WorkspaceCanvas.tsx", "purpose": "string", "ownerRepo": "owner/repo" }],
+    "wiringFlows": [{ "sourceRepo": "owner/repo", "targetLayer": "UI / Edge | AI Agents | API & Routing", "ownership": "string", "dataFlow": "string (state/events flow)" }],
+    "dependencies": ["react", "zustand", "lucide-react"],
+    "envChecklist": [{ "key": "OPENAI_API_KEY", "description": "string", "required": false }],
+    "shippingSteps": [{ "title": "string", "commandOrAction": "string" }]
+  },
   "landing": {
     "heroHeadline": "string",
     "heroSubheadline": "string",
@@ -532,6 +727,35 @@ Return ONLY valid JSON matching this exact schema:
           Array.isArray(parsed.repoRoleMap) && parsed.repoRoleMap.length > 0
             ? parsed.repoRoleMap
             : fallback.repoRoleMap,
+        liveProjectArchitecture: {
+          ...localLiveArch,
+          ...(parsed.liveProjectArchitecture || {}),
+          fileTree:
+            Array.isArray(parsed.liveProjectArchitecture?.fileTree) &&
+            parsed.liveProjectArchitecture.fileTree.length > 0
+              ? parsed.liveProjectArchitecture.fileTree
+              : localLiveArch.fileTree,
+          wiringFlows:
+            Array.isArray(parsed.liveProjectArchitecture?.wiringFlows) &&
+            parsed.liveProjectArchitecture.wiringFlows.length > 0
+              ? parsed.liveProjectArchitecture.wiringFlows
+              : localLiveArch.wiringFlows,
+          dependencies:
+            Array.isArray(parsed.liveProjectArchitecture?.dependencies) &&
+            parsed.liveProjectArchitecture.dependencies.length > 0
+              ? parsed.liveProjectArchitecture.dependencies
+              : localLiveArch.dependencies,
+          envChecklist:
+            Array.isArray(parsed.liveProjectArchitecture?.envChecklist) &&
+            parsed.liveProjectArchitecture.envChecklist.length > 0
+              ? parsed.liveProjectArchitecture.envChecklist
+              : localLiveArch.envChecklist,
+          shippingSteps:
+            Array.isArray(parsed.liveProjectArchitecture?.shippingSteps) &&
+            parsed.liveProjectArchitecture.shippingSteps.length > 0
+              ? parsed.liveProjectArchitecture.shippingSteps
+              : localLiveArch.shippingSteps,
+        },
         landing: {
           ...fallback.landing,
           ...(parsed.landing || {}),
@@ -550,22 +774,24 @@ Return ONLY valid JSON matching this exact schema:
         synthesizedModel: completion.model,
         generatedAt: new Date().toISOString(),
       };
-    } catch {
-      // Fallback gracefully to local draftBlueprint
+    } catch (err) {
+      synthesisError = err instanceof Error ? err.message : 'LLM synthesis request failed';
     }
   }
 
   recordStep(
     'inventor',
     'Inventor',
-    'done',
-    `Synthesized "${draftBlueprint.productName}" (${
-      draftBlueprint.synthesizedBy === 'openrouter'
-        ? `OpenRouter · ${draftBlueprint.synthesizedModel || resolvedConfig.openRouterModel}`
-        : draftBlueprint.synthesizedBy === 'gemini'
-          ? 'Gemini 2.5 Flash'
-          : 'Local Engine'
-    })`
+    synthesisError ? 'retake' : 'done',
+    synthesisError
+      ? `LLM call failed (${synthesisError}) — used Local Project Architect for "${draftBlueprint.productName}"`
+      : `Synthesized "${draftBlueprint.productName}" (${
+          draftBlueprint.synthesizedBy === 'openrouter'
+            ? `OpenRouter · ${draftBlueprint.synthesizedModel || resolvedConfig.openRouterModel}`
+            : draftBlueprint.synthesizedBy === 'gemini'
+              ? 'Gemini 2.5 Flash'
+              : 'Local Engine'
+        })`
   );
 
   // STAGE 4: TOM & JERRY RETAIKER QUALITY PASS
@@ -581,6 +807,7 @@ Return ONLY valid JSON matching this exact schema:
 
   return {
     ...audited.blueprint,
+    synthesisError,
     fourZoneArchitecture,
     combinedDossierSummary,
     retakeCount: audited.retakeCount,
