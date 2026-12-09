@@ -1,9 +1,10 @@
-import type { DesignPresetId } from '../types/repostitch';
+import type { DesignContract, DesignPresetId, RepoItem } from '../types/repostitch';
 
 export interface DesignSystemPreset {
   id: DesignPresetId;
   name: string;
   reference: string;
+  aesthetic: string;
   themeMode: 'auto' | 'dark' | 'light';
   swatchColors: [string, string, string];
   paletteTokens: {
@@ -17,6 +18,18 @@ export interface DesignSystemPreset {
     secondary: string;
   };
   typographyHint: string;
+  typographyScale: {
+    display: string;
+    headline: string;
+    body: string;
+    mono: string;
+  };
+  layoutRules: string[];
+  surfaceContracts: {
+    landing: string;
+    dashboard: string;
+    mobile: string;
+  };
   promptDirectives: string;
 }
 
@@ -25,7 +38,8 @@ export const DESIGN_PRESETS: Record<DesignPresetId, DesignSystemPreset> = {
     id: 'auto',
     name: 'Auto (AI Picks)',
     reference: 'Domain-adaptive',
-    themeMode: 'auto',
+    aesthetic: 'High-contrast technical precision tuned dynamically to the stitched repo domains.',
+    themeMode: 'dark',
     swatchColors: ['#8B5CF6', '#06B6D4', '#18181B'],
     paletteTokens: {
       background: '#09090B',
@@ -38,13 +52,30 @@ export const DESIGN_PRESETS: Record<DesignPresetId, DesignSystemPreset> = {
       secondary: '#06B6D4',
     },
     typographyHint: 'Inter for crisp UI hierarchy + JetBrains Mono for technical labels and metrics.',
+    typographyScale: {
+      display: 'Inter 36px/44px (-0.025em, 700)',
+      headline: 'Inter 18px/26px (-0.015em, 600)',
+      body: 'Inter 14px/22px (400)',
+      mono: 'JetBrains Mono 12px/16px (500, tabular-nums)',
+    },
+    layoutRules: [
+      '1px hairline borders separating tonal surfaces over drop shadows',
+      '8px base spacing rhythm with 12px card radii and 8px control radii',
+      'Every stitched repo surfaced with explicit stack + architecture layer badge',
+    ],
+    surfaceContracts: {
+      landing: 'Centered hero with live capture CTA, 2-col capability grid, 3-tier pricing selector',
+      dashboard: '230px architecture sidebar, 3-KPI telemetry strip, searchable module grid, interactive command bridge',
+      mobile: '356px centered phone frame, quick action pills, stacked repo cards, 4-tab bottom navigation',
+    },
     promptDirectives:
-      'Choose the most fitting dark or light aesthetic, layout density, and accent palette for the combined product domain.',
+      'Adapt contrast, card density, and accent hierarchy to match the stitched repositories while maintaining crisp 1px borders and clean visual separation.',
   },
   obsidian: {
     id: 'obsidian',
     name: 'Obsidian DevTool',
     reference: 'Linear / Vercel Dark',
+    aesthetic: 'Deep obsidian ground (#09090B) with dark slate cards, hairline zinc borders, and violet/cyan focus signals.',
     themeMode: 'dark',
     swatchColors: ['#09090B', '#8B5CF6', '#06B6D4'],
     paletteTokens: {
@@ -58,6 +89,22 @@ export const DESIGN_PRESETS: Record<DesignPresetId, DesignSystemPreset> = {
       secondary: '#06B6D4',
     },
     typographyHint: 'Inter + JetBrains Mono with tight negative headline tracking and hairline 1px zinc borders.',
+    typographyScale: {
+      display: 'Inter 40px/46px (-0.03em, 700)',
+      headline: 'Inter 18px/26px (-0.015em, 600)',
+      body: 'Inter 14px/22px (400)',
+      mono: 'JetBrains Mono 12px/16px (500, tabular-nums)',
+    },
+    layoutRules: [
+      'Surface elevation steps from #09090B -> #121215 -> #18181B via 1px #27272A borders',
+      'Electric violet (#8B5CF6) reserved for primary CTAs and active selection',
+      'Cyan glow (#06B6D4) reserved for live status badges and runtime telemetry',
+    ],
+    surfaceContracts: {
+      landing: 'Dark developer hero with inline waitlist form, technical capability cards, interactive pricing grid',
+      dashboard: 'Obsidian split workspace with sidebar nav, KPI cards, filterable module cards, runtime terminal',
+      mobile: 'Dark zinc phone shell with pill actions, monospace badges, and cyan active bottom tab',
+    },
     promptDirectives:
       'Use deep obsidian (#09090B) canvas, #18181B cards with crisp 1px #27272A borders, electric violet (#8B5CF6) primary CTAs, and cyan (#06B6D4) telemetry highlights.',
   },
@@ -65,6 +112,7 @@ export const DESIGN_PRESETS: Record<DesignPresetId, DesignSystemPreset> = {
     id: 'crisp-saas',
     name: 'Crisp SaaS Light',
     reference: 'Stripe / Notion Light',
+    aesthetic: 'Editorial light-mode clarity with crisp slate ink, pure white cards, and indigo/sky accents.',
     themeMode: 'light',
     swatchColors: ['#FFFFFF', '#4F46E5', '#0EA5E9'],
     paletteTokens: {
@@ -78,6 +126,22 @@ export const DESIGN_PRESETS: Record<DesignPresetId, DesignSystemPreset> = {
       secondary: '#0EA5E9',
     },
     typographyHint: 'Inter with generous whitespace, high-legibility slate typography, and subtle 1px borders.',
+    typographyScale: {
+      display: 'Inter 42px/48px (-0.025em, 700)',
+      headline: 'Inter 20px/28px (-0.01em, 600)',
+      body: 'Inter 15px/24px (400)',
+      mono: 'JetBrains Mono 12px/16px (500)',
+    },
+    layoutRules: [
+      'Generous breathing room on #F8FAFC canvas with pure #FFFFFF elevated cards',
+      'Subtle #E2E8F0 1px borders and soft ambient shadows for card hierarchy',
+      'High-contrast #0F172A headings paired with #4F46E5 indigo CTAs',
+    ],
+    surfaceContracts: {
+      landing: 'Editorial light hero, clean 2-col feature breakdown, high-contrast Stripe-like pricing tiers',
+      dashboard: 'Light sidebar navigation, crisp metric cards, searchable repo modules, clean activity log',
+      mobile: 'Clean white mobile card stack over #F1F5F9 shell with indigo action pills',
+    },
     promptDirectives:
       'Use a clean light-mode SaaS palette (#F8FAFC page ground, pure #FFFFFF cards, #E2E8F0 borders, #0F172A ink, #4F46E5 indigo primary CTAs, and soft elevation shadows).',
   },
@@ -85,6 +149,7 @@ export const DESIGN_PRESETS: Record<DesignPresetId, DesignSystemPreset> = {
     id: 'dark-ops',
     name: 'Dark-Ops Telemetry',
     reference: 'Cyber / OSINT HUD',
+    aesthetic: 'Pitch-dark telemetry HUD with high-density monospace readouts, emerald signals, and amber alerts.',
     themeMode: 'dark',
     swatchColors: ['#04070D', '#10B981', '#F59E0B'],
     paletteTokens: {
@@ -98,6 +163,22 @@ export const DESIGN_PRESETS: Record<DesignPresetId, DesignSystemPreset> = {
       secondary: '#F59E0B',
     },
     typographyHint: 'JetBrains Mono heavy telemetry metrics, tabular numbers, compact HUD status strips.',
+    typographyScale: {
+      display: 'Inter 34px/40px (-0.02em, 700)',
+      headline: 'JetBrains Mono 16px/22px (600)',
+      body: 'Inter 13px/20px (400)',
+      mono: 'JetBrains Mono 11px/15px (600, tabular-nums)',
+    },
+    layoutRules: [
+      'Dense operational HUD panels (#0B111C) with sharp #1E293B grid dividers',
+      'Emerald (#10B981) for active live nodes and Amber (#F59E0B) for diagnostics',
+      'Monospace status headers and tabular counters on every module card',
+    ],
+    surfaceContracts: {
+      landing: 'Command-center hero with live telemetry pulse, tactical module matrix, deployment tiers',
+      dashboard: 'HUD sidebar with stack layers, real-time KPI counters, probe-ready module cards & log console',
+      mobile: 'Tactical pocket HUD frame with live status pills and compact telemetry cards',
+    },
     promptDirectives:
       'Use pitch-dark HUD panels (#04070D / #0B111C), crisp 1px #1E293B grid borders, emerald (#10B981) live signals, amber (#F59E0B) alerts, and dense operational telemetry cards.',
   },
@@ -105,6 +186,7 @@ export const DESIGN_PRESETS: Record<DesignPresetId, DesignSystemPreset> = {
     id: 'tactile',
     name: 'Tactile Consumer',
     reference: 'Vibrant Product / Mobile',
+    aesthetic: 'Warm tactile surfaces with 16px-20px rounded geometry, coral primary actions, and plum accents.',
     themeMode: 'light',
     swatchColors: ['#FFFDF9', '#FF5A36', '#7C3AED'],
     paletteTokens: {
@@ -117,10 +199,79 @@ export const DESIGN_PRESETS: Record<DesignPresetId, DesignSystemPreset> = {
       primary: '#FF5A36',
       secondary: '#7C3AED',
     },
-    typographyHint: 'Plus Jakarta Sans / Inter with friendly rounded-2xl cards, pill chips, and tactile buttons.',
+    typographyHint: 'Inter with friendly rounded-2xl cards, pill chips, and tactile buttons.',
+    typographyScale: {
+      display: 'Inter 38px/44px (-0.02em, 700)',
+      headline: 'Inter 18px/26px (-0.01em, 600)',
+      body: 'Inter 14px/22px (400)',
+      mono: 'JetBrains Mono 12px/16px (500)',
+    },
+    layoutRules: [
+      'Generous 16px card radii and full-pill (9999px) interactive buttons',
+      'Warm #FFFDF9 ground contrasted with vibrant coral (#FF5A36) and plum (#7C3AED)',
+      'Friendly consumer micro-feedback on every card and quick action',
+    ],
+    surfaceContracts: {
+      landing: 'Warm consumer hero with pill waitlist, friendly capability cards, rounded pricing selector',
+      dashboard: 'Bright workspace with pill filters, approachable KPI tiles, interactive runner feed',
+      mobile: 'Tactile consumer phone app with pill quick-actions, rounded cards, and bottom tab bar',
+    },
     promptDirectives:
       'Use warm inviting surfaces (#FFFDF9), rounded-2xl cards with subtle tactile borders, vibrant coral (#FF5A36) and plum (#7C3AED) accents, and friendly consumer-grade micro-interactions.',
   },
 };
 
 export const DESIGN_PRESET_LIST: DesignSystemPreset[] = Object.values(DESIGN_PRESETS);
+
+export function buildDesignContract(
+  presetId: DesignPresetId,
+  repos: RepoItem[] = []
+): DesignContract {
+  const effectiveId: DesignPresetId =
+    presetId !== 'auto'
+      ? presetId
+      : (() => {
+          const combined = repos
+            .map((r) => `${r.slug} ${r.framework} ${r.architectureLayer} ${r.description}`)
+            .join(' ')
+            .toLowerCase();
+          if (/rust|go|telemetry|osint|security|mcp|cli/.test(combined)) return 'dark-ops';
+          if (/docs|notion|cms|blog|stripe|commerce/.test(combined)) return 'crisp-saas';
+          return 'obsidian';
+        })();
+
+  const preset = DESIGN_PRESETS[effectiveId];
+
+  const repoBindings = repos.map((repo) => {
+    let visualTreatment = 'Card module with interactive state toggle';
+    if (repo.architectureLayer === 'UI / Edge') {
+      visualTreatment = 'Primary interactive viewport & component showcase';
+    } else if (repo.architectureLayer === 'AI Agents') {
+      visualTreatment = 'Streaming prompt/agent execution drawer with live response feed';
+    } else if (repo.architectureLayer === 'Tools / MCP') {
+      visualTreatment = 'Actionable tool-call pill & JSON parameter inspector';
+    } else if (repo.architectureLayer === 'API & Routing') {
+      visualTreatment = 'Endpoint telemetry card with live probe action';
+    } else if (repo.architectureLayer === 'Data & Infra') {
+      visualTreatment = 'System status metric tile & infrastructure indicator';
+    }
+
+    return {
+      slug: repo.slug,
+      stack: repo.framework,
+      layer: repo.architectureLayer,
+      visualTreatment,
+    };
+  });
+
+  return {
+    name: `${preset.name} OpenDesign Contract`,
+    presetId: preset.id,
+    aesthetic: preset.aesthetic,
+    paletteTokens: { ...preset.paletteTokens },
+    typographyScale: { ...preset.typographyScale },
+    layoutRules: [...preset.layoutRules],
+    surfaceContracts: { ...preset.surfaceContracts },
+    repoBindings,
+  };
+}

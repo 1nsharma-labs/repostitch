@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type {
   ConsoleLogEntry,
   DesignPresetId,
+  ExternalContextUrl,
   GitHubUser,
   PreviewDevice,
   PreviewMode,
@@ -11,9 +12,14 @@ import type {
   RepoLibraryTab,
   StitchHtmlVersion,
   SurfaceMode,
+  SwarmStepEntry,
   ViewMode,
   WebContainerPhase,
 } from '../types/repostitch';
+import {
+  buildCombinedArchitectureDossierSummary,
+  buildFourZoneArchitecture,
+} from '../services/slashGraphDossier';
 import {
   createPlaceholderRepo,
   fetchGitHubRepo,
@@ -72,6 +78,8 @@ interface StitchState {
   activeHtmlVersionIndex: Record<SurfaceMode, number>;
   isGeneratingDesign: boolean;
   productBlueprint: ProductBlueprint;
+  externalContextUrls: ExternalContextUrl[];
+  swarmSteps: SwarmStepEntry[];
   isSynthesizing: boolean;
   repoLibraryTab: RepoLibraryTab;
   repoSearchQuery: string;
@@ -91,7 +99,7 @@ interface StitchState {
   setLandingRepos: (repos: string[]) => void;
   addLandingRepo: (input: string) => void;
   removeLandingRepo: (slug: string) => void;
-  launchWorkspaceWithRepos: (slugs: string[]) => Promise<void>;
+  launchWorkspaceWithRepos: (slugs: string[], webUrls?: ExternalContextUrl[]) => Promise<void>;
   addRepoToCanvas: (input: string) => Promise<void>;
   removeRepoFromCanvas: (repoId: string) => void;
   clearCanvasRepos: () => void;
@@ -114,7 +122,9 @@ interface StitchState {
   refineDesign: (instruction: string) => Promise<void>;
   setDesignPreset: (presetId: DesignPresetId) => Promise<void>;
   selectHtmlVersion: (index: number) => void;
-  importReposFromSheet: (slugs: string[]) => Promise<void>;
+  importReposFromSheet: (slugs: string[], webUrls?: ExternalContextUrl[]) => Promise<void>;
+  addExternalContextUrls: (urls: ExternalContextUrl[]) => void;
+  clearExternalContextUrls: () => void;
   openInspector: (repoId: string) => void;
   closeInspector: () => void;
   openExportModal: () => void;
@@ -181,17 +191,21 @@ function nowTime(): string {
   return d.toTimeString().slice(0, 8);
 }
 
-const INITIAL_BLUEPRINT = buildLocalBlueprint(
-  'My AI Workspace Stitch',
-  DEFAULT_WORKSPACE_REPOS.map((r) => ({
-    slug: r.slug,
-    description: r.description,
-    topics: r.topics ?? [],
-    readmeExcerpt: '',
-    selectedComponents: r.components.filter((c) => c.selected).map((c) => c.name),
-    framework: r.framework,
-  }))
-);
+const INITIAL_BLUEPRINT: ProductBlueprint = {
+  ...buildLocalBlueprint(
+    'My AI Workspace Stitch',
+    DEFAULT_WORKSPACE_REPOS.map((r) => ({
+      slug: r.slug,
+      description: r.description,
+      topics: r.topics ?? [],
+      readmeExcerpt: '',
+      selectedComponents: r.components.filter((c) => c.selected).map((c) => c.name),
+      framework: r.framework,
+    }))
+  ),
+  fourZoneArchitecture: buildFourZoneArchitecture(DEFAULT_WORKSPACE_REPOS),
+  combinedDossierSummary: buildCombinedArchitectureDossierSummary(DEFAULT_WORKSPACE_REPOS),
+};
 
 function buildInitialHtmlVersions(
   blueprint: ProductBlueprint,
@@ -268,6 +282,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0 },
   isGeneratingDesign: false,
   productBlueprint: INITIAL_BLUEPRINT,
+  externalContextUrls: [],
+  swarmSteps: [],
   isSynthesizing: false,
   repoLibraryTab: 'public',
   repoSearchQuery: '',
@@ -319,7 +335,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       landingRepos: state.landingRepos.filter((item) => item !== slug),
     })),
 
-  launchWorkspaceWithRepos: async (slugs) => {
+  launchWorkspaceWithRepos: async (slugs, webUrls = []) => {
     const cleanSlugs =
       slugs.length > 0 ? slugs : ['shadcn/ui', 'vercel/ai-chatbot', 'tldraw/tldraw'];
     const initialRepos: RepoItem[] = cleanSlugs.map((slug, idx) => {
@@ -339,17 +355,21 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     }));
 
     set((state) => {
-      const nextBlueprint = buildLocalBlueprint(
-        state.projectTitle,
-        initialRepos.map((r) => ({
-          slug: r.slug,
-          description: r.description,
-          topics: r.topics ?? [],
-          readmeExcerpt: '',
-          selectedComponents: r.components.filter((c) => c.selected).map((c) => c.name),
-          framework: r.framework,
-        }))
-      );
+      const nextBlueprint: ProductBlueprint = {
+        ...buildLocalBlueprint(
+          state.projectTitle,
+          initialRepos.map((r) => ({
+            slug: r.slug,
+            description: r.description,
+            topics: r.topics ?? [],
+            readmeExcerpt: '',
+            selectedComponents: r.components.filter((c) => c.selected).map((c) => c.name),
+            framework: r.framework,
+          }))
+        ),
+        fourZoneArchitecture: buildFourZoneArchitecture(initialRepos, webUrls),
+        combinedDossierSummary: buildCombinedArchitectureDossierSummary(initialRepos, webUrls),
+      };
       return {
         workspaceRepos: initialRepos,
         libraryRepos: [
@@ -360,6 +380,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         nodePositions: computeDefaultPositions(initialRepos),
         inspectedRepoId: null,
         isExportModalOpen: false,
+        externalContextUrls: webUrls,
         productBlueprint: nextBlueprint,
         htmlVersions: buildInitialHtmlVersions(nextBlueprint, initialRepos, state.designPresetId),
         activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0 },
@@ -815,27 +836,39 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     const connectedRepos = state.workspaceRepos.filter((r) => connectedIds.has(r.id));
     const targetRepos = connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
 
-    set({ isSynthesizing: true });
+    set({ isSynthesizing: true, swarmSteps: [] });
     get().appendLog(
       'info',
-      `[synthesizer] Inventing 3-surface product blueprint (${state.geminiApiKey ? 'Gemini 2.5 Flash' : 'local engine'})...`
+      `[swarm] Starting Scout → Architect → Inventor → Tom/Jerry Retaker (${state.geminiApiKey ? 'Gemini 2.5 Flash' : 'local engine'})...`
     );
 
     try {
       const blueprint = await synthesizeProductBlueprint({
         projectTitle: state.projectTitle,
         repos: targetRepos,
+        designPresetId: state.designPresetId,
         githubToken: state.githubToken,
         geminiApiKey: state.geminiApiKey,
+        externalContextUrls: state.externalContextUrls,
+        onSwarmStep: (entry) => {
+          set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
+          get().appendLog(
+            entry.status === 'retake' ? 'warning' : 'info',
+            `[${entry.agentName}] ${entry.summary}`
+          );
+        },
       });
-      set({
+      set((prev) => ({
         productBlueprint: blueprint,
+        swarmSteps: blueprint.swarmLog ?? prev.swarmSteps,
         isSynthesizing: false,
-        previewRefreshKey: get().previewRefreshKey + 1,
-      });
+        htmlVersions: buildInitialHtmlVersions(blueprint, targetRepos, prev.designPresetId),
+        activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0 },
+        previewRefreshKey: prev.previewRefreshKey + 1,
+      }));
       get().appendLog(
         'success',
-        `✓ Invented "${blueprint.productName}" (${blueprint.synthesizedBy === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Synthesizer'})`
+        `✓ Invented "${blueprint.productName}" (${blueprint.synthesizedBy === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Synthesizer'}${blueprint.retakeCount ? ` · ${blueprint.retakeCount} retakes` : ''})`
       );
     } catch (err) {
       set({ isSynthesizing: false });
@@ -864,6 +897,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         surface: targetSurface,
         presetId: state.designPresetId,
         geminiApiKey: state.geminiApiKey,
+        externalContextUrls: state.externalContextUrls,
       });
 
       set((prev) => {
@@ -876,6 +910,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           prompt: `Generated ${targetSurface} (${prev.designPresetId})`,
           presetId: prev.designPresetId,
           source: result.source,
+          retakeCount: result.retakeCount ?? 0,
+          retakeNotes: result.retakeNotes ?? [],
           timestamp: nowTime(),
         };
         const updatedList = [...list, newEntry];
@@ -894,7 +930,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
       get().appendLog(
         'success',
-        `✓ Rendered ${targetSurface} design (${result.source === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'})`
+        `✓ Rendered ${targetSurface} design (${result.source === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'}${result.retakeCount ? ` · ${result.retakeCount} Tom/Jerry retakes` : ''})`
       );
     } catch (err) {
       set({ isGeneratingDesign: false });
@@ -972,7 +1008,12 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   },
 
   setDesignPreset: async (presetId) => {
-    set({ designPresetId: presetId });
+    const state = get();
+    set({
+      designPresetId: presetId,
+      htmlVersions: buildInitialHtmlVersions(state.productBlueprint, state.workspaceRepos, presetId),
+      activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0 },
+    });
     await get().generateDesign();
   },
 
@@ -1009,11 +1050,37 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     await get().generateDesign();
   },
 
-  importReposFromSheet: async (slugs) => {
+  addExternalContextUrls: (urls) =>
+    set((state) => {
+      if (urls.length === 0) return state;
+      const seen = new Set(state.externalContextUrls.map((u) => u.url.toLowerCase()));
+      const merged = [...state.externalContextUrls];
+      for (const item of urls) {
+        const key = item.url.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          merged.push(item);
+        }
+      }
+      return { externalContextUrls: merged };
+    }),
+
+  clearExternalContextUrls: () => set({ externalContextUrls: [] }),
+
+  importReposFromSheet: async (slugs, webUrls = []) => {
     const cleanSlugs = slugs.slice(0, 12);
-    get().appendLog('info', `[sheet] Importing ${cleanSlugs.length} repositories into canvas...`);
-    for (const slug of cleanSlugs) {
-      await get().addRepoToCanvas(slug);
+    if (webUrls.length > 0) {
+      get().addExternalContextUrls(webUrls);
+      get().appendLog(
+        'info',
+        `[url-bridge] Bridged ${webUrls.length} external web/OpenAPI/spec URL(s) into product context.`
+      );
+    }
+    if (cleanSlugs.length > 0) {
+      get().appendLog('info', `[sheet] Importing ${cleanSlugs.length} repositories into canvas...`);
+      for (const slug of cleanSlugs) {
+        await get().addRepoToCanvas(slug);
+      }
     }
     await get().inventProduct();
   },
@@ -1093,7 +1160,10 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   setSurfaceMode: (surfaceMode) => {
     const state = get();
     const existing = state.htmlVersions[surfaceMode] ?? [];
-    if (existing.length === 0) {
+    const activeIdx = state.activeHtmlVersionIndex[surfaceMode] ?? 0;
+    const currentVer = existing[activeIdx];
+
+    if (existing.length === 0 || (currentVer && currentVer.presetId !== state.designPresetId)) {
       const generated = buildLocalStitchHtml({
         blueprint: state.productBlueprint,
         repos: state.workspaceRepos,
@@ -1105,11 +1175,12 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         htmlVersions: {
           ...prev.htmlVersions,
           [surfaceMode]: [
+            ...existing,
             {
-              id: `v1-${surfaceMode}-${Date.now()}`,
-              versionLabel: 'v1',
+              id: `v${existing.length + 1}-${surfaceMode}-${Date.now()}`,
+              versionLabel: `v${existing.length + 1}`,
               html: generated,
-              prompt: `Initial ${surfaceMode}`,
+              prompt: `Rendered ${surfaceMode} (${prev.designPresetId})`,
               presetId: prev.designPresetId,
               source: 'local',
               timestamp: nowTime(),
@@ -1118,7 +1189,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         },
         activeHtmlVersionIndex: {
           ...prev.activeHtmlVersionIndex,
-          [surfaceMode]: 0,
+          [surfaceMode]: existing.length,
         },
       }));
     } else {

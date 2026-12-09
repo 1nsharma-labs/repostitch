@@ -34,6 +34,38 @@ export interface RepoComponent {
   propsContract: Record<string, string>;
 }
 
+export interface RepoArchitectureDossier {
+  slug: string;
+  stack: string;
+  layer: ArchitectureLayer;
+  routes: string[];
+  schemas: string[];
+  envVars: string[];
+  stackSignals: string[];
+  compactSummary: string;
+}
+
+export interface ExternalContextUrl {
+  url: string;
+  hostname: string;
+  kind: 'openapi' | 'docs' | 'webapp' | 'spec';
+  note?: string;
+}
+
+export interface FourZoneItem {
+  title: string;
+  summary: string;
+  repos: string[];
+  capabilities: string[];
+}
+
+export interface FourZoneArchitecture {
+  experienceUi: FourZoneItem;
+  coreLogicApis: FourZoneItem;
+  dataState: FourZoneItem;
+  agentsAutomation: FourZoneItem;
+}
+
 export interface RepoItem {
   id: string;
   slug: string;
@@ -50,6 +82,7 @@ export interface RepoItem {
   architectureLayer: ArchitectureLayer;
   detectedStacks: string[];
   readmeSummary?: string;
+  dossier?: RepoArchitectureDossier;
   accent: RepoAccent;
   isPublic: boolean;
   description: string;
@@ -85,6 +118,51 @@ export interface RepoRoleMapping {
   contribution: string;
 }
 
+export type SwarmStage = 'scout' | 'architect' | 'inventor' | 'retaker';
+
+export interface SwarmStepEntry {
+  id: string;
+  stage: SwarmStage;
+  agentName: string;
+  status: 'running' | 'done' | 'retake';
+  summary: string;
+  timestamp: string;
+}
+
+export interface DesignContract {
+  name: string;
+  presetId: DesignPresetId;
+  aesthetic: string;
+  paletteTokens: {
+    background: string;
+    surface: string;
+    surfaceMuted: string;
+    text: string;
+    mutedText: string;
+    border: string;
+    primary: string;
+    secondary: string;
+  };
+  typographyScale: {
+    display: string;
+    headline: string;
+    body: string;
+    mono: string;
+  };
+  layoutRules: string[];
+  surfaceContracts: {
+    landing: string;
+    dashboard: string;
+    mobile: string;
+  };
+  repoBindings: Array<{
+    slug: string;
+    stack: string;
+    layer: string;
+    visualTreatment: string;
+  }>;
+}
+
 export interface ProductBlueprint {
   productName: string;
   tagline: string;
@@ -93,6 +171,11 @@ export interface ProductBlueprint {
   synthesizedBy: 'gemini' | 'local';
   generatedAt: string;
   repoRoleMap: RepoRoleMapping[];
+  fourZoneArchitecture?: FourZoneArchitecture;
+  combinedDossierSummary?: string;
+  retakeCount?: number;
+  retakeImprovements?: string[];
+  swarmLog?: SwarmStepEntry[];
   landing: {
     heroHeadline: string;
     heroSubheadline: string;
@@ -146,6 +229,8 @@ export interface StitchHtmlVersion {
   prompt: string;
   presetId: DesignPresetId;
   source: 'gemini' | 'local';
+  retakeCount?: number;
+  retakeNotes?: string[];
   timestamp: string;
 }
 

@@ -155,14 +155,14 @@ export function RepoLibrarySidebar() {
           })}
         </div>
 
-        {/* Private Tab Auth Prompt */}
+        {/* Private Tab Auth Prompt or Guidance */}
         {repoLibraryTab === 'private' && !githubUser && (
           <div className="p-3 rounded bg-surface border border-outline flex flex-col gap-2">
             <span className="font-label text-label-md text-on-surface">
               Connect GitHub PAT
             </span>
             <p className="font-mono text-mono-sm text-on-surface-muted">
-              Add a Personal Access Token to browse and stitch your private repositories.
+              Add a Personal Access Token (<span className="text-on-surface">repo</span> scope) to browse &amp; stitch private repos like internal <span className="text-secondary">Tom-jerry.ai</span> swarms.
             </p>
             <button
               type="button"
@@ -171,6 +171,16 @@ export function RepoLibrarySidebar() {
             >
               Connect GitHub
             </button>
+          </div>
+        )}
+        {repoLibraryTab === 'private' && githubUser && (
+          <div className="p-2.5 rounded bg-surface border border-outline flex flex-col gap-1">
+            <span className="font-mono text-[11px] text-success">
+              ✓ Connected @{githubUser.login}
+            </span>
+            <span className="font-mono text-[10px] text-on-surface-muted">
+              Click or drag any private repo below—or paste a private <code className="text-secondary">owner/repo</code> URL above to analyze with PAT.
+            </span>
           </div>
         )}
 

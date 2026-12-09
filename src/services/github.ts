@@ -5,6 +5,7 @@ import type {
   RepoItem,
 } from '../types/repostitch';
 import { analyzeRepoStack } from './stackAnalyzer';
+import { extractRepoDossierSignals } from './slashGraphDossier';
 
 export const GITHUB_TOKEN_STORAGE_KEY = 'repostitch_github_token';
 
@@ -319,6 +320,12 @@ export async function fetchGitHubRepo(
   const cargoPath = findExactBlob(['cargo.toml']);
   const goModPath = findExactBlob(['go.mod']);
   const readmePath = findExactBlob(['readme.md', 'readme.mdx', 'readme.txt']);
+  const envExamplePath = findExactBlob(['.env.example', '.env.sample', '.env.template']);
+  const schemaPath = blobs.find((b) =>
+    /(^|\/)(prisma\/schema\.prisma|openapi\.(json|ya?ml)|swagger\.(json|ya?ml)|schema\.(ts|sql)|models\.py)$/i.test(
+      b.path
+    )
+  )?.path;
 
   const fetchOptionalText = async (filePath?: string): Promise<string> => {
     if (!filePath) return '';
@@ -330,12 +337,22 @@ export async function fetchGitHubRepo(
     }
   };
 
-  const [packageJsonText, pyprojectText, cargoTomlText, goModText, readmeText] = await Promise.all([
+  const [
+    packageJsonText,
+    pyprojectText,
+    cargoTomlText,
+    goModText,
+    readmeText,
+    envExampleText,
+    schemaText,
+  ] = await Promise.all([
     fetchOptionalText(pkgPath),
     fetchOptionalText(pyprojectPath),
     fetchOptionalText(cargoPath),
     fetchOptionalText(goModPath),
     fetchOptionalText(readmePath),
+    fetchOptionalText(envExamplePath),
+    fetchOptionalText(schemaPath),
   ]);
 
   const analysis = analyzeRepoStack({
@@ -348,6 +365,17 @@ export async function fetchGitHubRepo(
     pyprojectText,
     cargoTomlText,
     goModText,
+    readmeText,
+  });
+
+  const dossier = extractRepoDossierSignals({
+    slug: displaySlug,
+    framework: analysis.framework,
+    layer: analysis.architectureLayer,
+    detectedStacks: analysis.detectedStacks,
+    treePaths: blobs.map((b) => b.path),
+    envExampleText,
+    schemaText: `${schemaText}\n${packageJsonText}\n${pyprojectText}`,
     readmeText,
   });
 
@@ -369,6 +397,7 @@ export async function fetchGitHubRepo(
     architectureLayer: analysis.architectureLayer,
     detectedStacks: analysis.detectedStacks,
     readmeSummary: analysis.readmeSummary,
+    dossier,
     accent,
     isPublic: !repoJson.private,
     description: repoJson.description || 'Open-source repository linked into RepoStitch canvas.',

@@ -1,5 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { DESIGN_PRESET_LIST } from '../../services/designPresets';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { buildDesignContract, DESIGN_PRESET_LIST } from '../../services/designPresets';
+import { injectGuaranteedBaseStyles } from '../../services/generativeUiEngine';
+import {
+  buildCombinedArchitectureDossierSummary,
+  buildFourZoneArchitecture,
+  getOrBuildRepoDossier,
+} from '../../services/slashGraphDossier';
 import { useStitchStore } from '../../store/useStitchStore';
 import type {
   DesignPresetId,
@@ -10,6 +16,8 @@ import type {
 
 export function LivePreviewPane() {
   const {
+    workspaceRepos,
+    externalContextUrls,
     previewMode,
     setPreviewMode,
     surfaceMode,
@@ -25,6 +33,7 @@ export function LivePreviewPane() {
     generateDesign,
     refineDesign,
     productBlueprint,
+    swarmSteps,
     isSynthesizing,
     inventProduct,
     consoleLogs,
@@ -40,8 +49,59 @@ export function LivePreviewPane() {
   } = useStitchStore();
 
   const [blueprintExpanded, setBlueprintExpanded] = useState(false);
+  const [isContractOpen, setIsContractOpen] = useState(false);
+  const [isDossierOpen, setIsDossierOpen] = useState(false);
+  const [copiedContract, setCopiedContract] = useState(false);
+  const [copiedDossier, setCopiedDossier] = useState(false);
   const [refinePrompt, setRefinePrompt] = useState('');
   const logsEndRef = useRef<HTMLDivElement>(null);
+
+  const designContract = useMemo(
+    () => buildDesignContract(designPresetId, workspaceRepos),
+    [designPresetId, workspaceRepos]
+  );
+
+  const fourZoneArchitecture = useMemo(
+    () =>
+      productBlueprint.fourZoneArchitecture ??
+      buildFourZoneArchitecture(workspaceRepos, externalContextUrls),
+    [productBlueprint.fourZoneArchitecture, workspaceRepos, externalContextUrls]
+  );
+
+  const repoDossiers = useMemo(
+    () => workspaceRepos.map((repo) => ({ repo, dossier: getOrBuildRepoDossier(repo) })),
+    [workspaceRepos]
+  );
+
+  const combinedDossierSummary = useMemo(
+    () =>
+      productBlueprint.combinedDossierSummary ??
+      buildCombinedArchitectureDossierSummary(workspaceRepos, externalContextUrls),
+    [productBlueprint.combinedDossierSummary, workspaceRepos, externalContextUrls]
+  );
+
+  const activeSwarmLog =
+    swarmSteps.length > 0 ? swarmSteps : productBlueprint.swarmLog ?? [];
+
+  const handleCopyContract = async () => {
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(designContract, null, 2));
+    } catch {
+      // ignore
+    }
+    setCopiedContract(true);
+    setTimeout(() => setCopiedContract(false), 1600);
+  };
+
+  const handleCopyDossier = async () => {
+    try {
+      await navigator.clipboard.writeText(combinedDossierSummary);
+    } catch {
+      // ignore
+    }
+    setCopiedDossier(true);
+    setTimeout(() => setCopiedDossier(false), 1600);
+  };
 
   useEffect(() => {
     if (isConsoleOpen) {
@@ -55,7 +115,12 @@ export function LivePreviewPane() {
     Math.max(0, currentVersions.length - 1)
   );
   const activeVersion = currentVersions[activeIdx];
-  const activeHtml = activeVersion?.html ?? '';
+  const totalRetakes =
+    (productBlueprint.retakeCount ?? 0) + (activeVersion?.retakeCount ?? 0);
+  const rawHtml = activeVersion?.html ?? '';
+  const activeHtml = rawHtml
+    ? injectGuaranteedBaseStyles(rawHtml, activeVersion?.presetId ?? designPresetId, workspaceRepos)
+    : '';
 
   const handleRefineSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -275,6 +340,46 @@ export function LivePreviewPane() {
 
           <button
             type="button"
+            onClick={() => {
+              setIsContractOpen((v) => !v);
+              setIsDossierOpen(false);
+            }}
+            aria-expanded={isContractOpen}
+            title="Inspect OpenDesign System Contract"
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
+              isContractOpen
+                ? 'bg-primary-soft border-primary/50 text-on-primary-soft'
+                : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+              palette
+            </span>
+            <span>Contract</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setIsDossierOpen((v) => !v);
+              setIsContractOpen(false);
+            }}
+            aria-expanded={isDossierOpen}
+            title="Inspect 4-Zone Architecture & Dense Repo Dossier"
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded border font-mono text-[11px] transition-colors ${
+              isDossierOpen
+                ? 'bg-secondary/15 border-secondary/60 text-secondary'
+                : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[13px]" aria-hidden="true">
+              account_tree
+            </span>
+            <span>4-Zone</span>
+          </button>
+
+          <button
+            type="button"
             disabled={isGeneratingDesign}
             onClick={() => void generateDesign()}
             title="Generate bespoke interactive UI for current surface"
@@ -305,6 +410,11 @@ export function LivePreviewPane() {
             <span className="font-label text-label-md text-on-background truncate">
               {productBlueprint.productName}
             </span>
+            {totalRetakes > 0 && (
+              <span className="px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-warning/40 font-mono text-[10px] text-warning shrink-0">
+                {totalRetakes} {totalRetakes === 1 ? 'retake' : 'retakes'}
+              </span>
+            )}
             <span className="material-symbols-outlined text-[15px] text-on-surface-muted shrink-0" aria-hidden="true">
               {blueprintExpanded ? 'expand_less' : 'expand_more'}
             </span>
@@ -357,13 +467,13 @@ export function LivePreviewPane() {
         </div>
 
         {blueprintExpanded && (
-          <div className="px-3 pb-3 pt-1 border-t border-outline/70 space-y-2 text-xs">
+          <div className="px-3 pb-3 pt-1.5 border-t border-outline/70 space-y-2.5 text-xs max-h-56 overflow-y-auto">
             <div className="font-mono text-[11px] text-on-surface">{productBlueprint.tagline}</div>
             <p className="text-on-surface-muted">{productBlueprint.coreProblemSolved}</p>
             <div className="font-mono text-[11px] text-secondary">
               Target: {productBlueprint.targetAudience}
             </div>
-            <div className="flex flex-wrap gap-1.5 pt-1">
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
               {productBlueprint.repoRoleMap.map((item) => (
                 <div
                   key={item.slug}
@@ -374,6 +484,320 @@ export function LivePreviewPane() {
                 </div>
               ))}
             </div>
+
+            {/* 4-Zone Business Architecture Compact View */}
+            <div className="pt-2 border-t border-outline/70 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-secondary">
+                  4-Zone Business Architecture
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsDossierOpen(true);
+                    setIsContractOpen(false);
+                  }}
+                  className="font-mono text-[10px] text-secondary hover:underline"
+                >
+                  Open Full Dossier →
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {[
+                  { label: 'Experience & UI', item: fourZoneArchitecture.experienceUi },
+                  { label: 'Core Logic & APIs', item: fourZoneArchitecture.coreLogicApis },
+                  { label: 'Data & State', item: fourZoneArchitecture.dataState },
+                  { label: 'Agents & Automation', item: fourZoneArchitecture.agentsAutomation },
+                ].map((zone) => (
+                  <div
+                    key={zone.label}
+                    className="p-1.5 rounded bg-surface-muted border border-outline space-y-0.5"
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-mono text-[10px] text-on-primary-soft uppercase">
+                        {zone.label}
+                      </span>
+                      <span className="font-mono text-[10px] text-secondary">
+                        {zone.item.repos.length} repo{zone.item.repos.length === 1 ? '' : 's'}
+                      </span>
+                    </div>
+                    <div className="font-mono text-[10px] text-on-surface truncate">
+                      {zone.item.title}
+                    </div>
+                    <div className="font-mono text-[10px] text-on-surface-muted truncate">
+                      {zone.item.summary}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Live Goal-Retaker Swarm Timeline */}
+            {activeSwarmLog.length > 0 && (
+              <div className="pt-2 border-t border-outline/70 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
+                    Goal-Retaker Swarm Log
+                  </span>
+                  <span className="font-mono text-[10px] text-secondary">
+                    Scout → Architect → Inventor → Retaker
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  {activeSwarmLog.map((step) => (
+                    <div
+                      key={step.id}
+                      className="px-2 py-1 rounded bg-surface-muted border border-outline flex items-start justify-between gap-2 font-mono text-[11px]"
+                    >
+                      <span
+                        className={
+                          step.status === 'retake'
+                            ? 'text-warning shrink-0'
+                            : 'text-success shrink-0'
+                        }
+                      >
+                        [{step.agentName}]
+                      </span>
+                      <span className="text-on-surface-muted flex-1">{step.summary}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Retake Improvements */}
+            {((productBlueprint.retakeImprovements?.length ?? 0) > 0 ||
+              (activeVersion?.retakeNotes?.length ?? 0) > 0) && (
+              <div className="pt-1.5 border-t border-outline/70 space-y-1">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-warning">
+                  Tom / Jerry Retake Improvements
+                </span>
+                {[...(productBlueprint.retakeImprovements ?? []), ...(activeVersion?.retakeNotes ?? [])].map(
+                  (note, idx) => (
+                    <div key={idx} className="font-mono text-[11px] text-on-surface-muted">
+                      • {note}
+                    </div>
+                  )
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* OpenDesign Contract Drawer */}
+        {isContractOpen && (
+          <div className="px-3 pb-3 pt-2 border-t border-outline bg-surface-muted/90 space-y-2.5 text-xs max-h-64 overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-label text-label-md text-on-background truncate">
+                  {designContract.name}
+                </div>
+                <div className="font-mono text-[11px] text-on-surface-muted truncate">
+                  {designContract.aesthetic}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopyContract()}
+                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
+              >
+                {copiedContract ? 'Copied!' : 'Copy Contract JSON'}
+              </button>
+            </div>
+
+            {/* Palette Swatches */}
+            <div className="flex flex-wrap gap-1.5">
+              {Object.entries(designContract.paletteTokens).map(([key, hex]) => (
+                <span
+                  key={key}
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface border border-outline font-mono text-[10px] text-on-surface"
+                >
+                  <span
+                    className="w-2.5 h-2.5 rounded-sm border border-outline-strong shrink-0"
+                    style={{ backgroundColor: hex }}
+                  />
+                  <span>{key}: {hex}</span>
+                </span>
+              ))}
+            </div>
+
+            {/* Typography & Surface Contracts */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div className="p-2 rounded bg-surface border border-outline space-y-1">
+                <div className="font-mono text-[10px] text-secondary uppercase">Typography Scale</div>
+                <div className="font-mono text-[10px] text-on-surface-muted">Display: {designContract.typographyScale.display}</div>
+                <div className="font-mono text-[10px] text-on-surface-muted">Body: {designContract.typographyScale.body}</div>
+                <div className="font-mono text-[10px] text-on-surface-muted">Mono: {designContract.typographyScale.mono}</div>
+              </div>
+              <div className="p-2 rounded bg-surface border border-outline space-y-1">
+                <div className="font-mono text-[10px] text-on-primary-soft uppercase">Layout Rules</div>
+                {designContract.layoutRules.map((rule, i) => (
+                  <div key={i} className="font-mono text-[10px] text-on-surface-muted">• {rule}</div>
+                ))}
+              </div>
+            </div>
+
+            <div className="p-2 rounded bg-surface border border-outline space-y-1">
+              <div className="font-mono text-[10px] text-secondary uppercase">
+                Surface Contract ({surfaceMode})
+              </div>
+              <div className="font-mono text-[11px] text-on-surface">
+                {designContract.surfaceContracts[surfaceMode]}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* 4-Zone Business Architecture & SlashGraph Dense Dossier Drawer */}
+        {isDossierOpen && (
+          <div className="px-3 pb-3 pt-2 border-t border-outline bg-surface-muted/90 space-y-3 text-xs max-h-72 overflow-y-auto">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-label text-label-md text-on-background truncate">
+                  4-Zone Business Architecture &amp; Dense Repo Dossier
+                </div>
+                <div className="font-mono text-[11px] text-on-surface-muted truncate">
+                  Routes, schemas, env vars &amp; URL context (~
+                  {Math.max(1, Math.ceil(combinedDossierSummary.length / 4))} est. tokens)
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleCopyDossier()}
+                className="px-2.5 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary shrink-0"
+              >
+                {copiedDossier ? 'Copied!' : 'Copy Dossier'}
+              </button>
+            </div>
+
+            {/* 4-Zone Architecture Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {[
+                {
+                  title: '1. Experience / UI',
+                  accent: 'text-on-primary-soft',
+                  item: fourZoneArchitecture.experienceUi,
+                },
+                {
+                  title: '2. Core Logic & APIs',
+                  accent: 'text-secondary',
+                  item: fourZoneArchitecture.coreLogicApis,
+                },
+                {
+                  title: '3. Data & State',
+                  accent: 'text-success',
+                  item: fourZoneArchitecture.dataState,
+                },
+                {
+                  title: '4. Agents / Automation',
+                  accent: 'text-warning',
+                  item: fourZoneArchitecture.agentsAutomation,
+                },
+              ].map((zone) => (
+                <div key={zone.title} className="p-2 rounded bg-surface border border-outline space-y-1.5">
+                  <div className={`font-mono text-[10px] uppercase tracking-wider ${zone.accent}`}>
+                    {zone.title}
+                  </div>
+                  <div className="font-mono text-[10px] space-y-1">
+                    <div className="text-on-surface font-medium">{zone.item.title}</div>
+                    <div className="text-on-surface-muted leading-snug">{zone.item.summary}</div>
+                    {zone.item.repos.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {zone.item.repos.slice(0, 4).map((slug) => (
+                          <span
+                            key={slug}
+                            className="px-1.5 py-0.5 rounded bg-surface-muted border border-outline text-on-surface"
+                          >
+                            {slug}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {zone.item.capabilities.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {zone.item.capabilities.slice(0, 4).map((cap, idx) => (
+                          <span
+                            key={`${cap}-${idx}`}
+                            className="px-1.5 py-0.5 rounded bg-surface-elevated border border-outline text-secondary"
+                          >
+                            {cap}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Per-Repo Dense Dossiers */}
+            <div className="space-y-1.5">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
+                Extracted Repo Dossiers ({repoDossiers.length})
+              </div>
+              <div className="grid grid-cols-1 gap-1.5">
+                {repoDossiers.map(({ repo, dossier }) => (
+                  <div
+                    key={repo.id}
+                    className="p-2 rounded bg-surface border border-outline space-y-1 font-mono text-[10px]"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-on-surface font-semibold">{repo.slug}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-surface-elevated border border-outline text-secondary">
+                        {dossier.stack || repo.framework} · {repo.architectureLayer ?? 'UI / Edge'}
+                      </span>
+                    </div>
+                    <div className="text-on-surface-muted">{dossier.compactSummary}</div>
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {dossier.routes.slice(0, 4).map((rt) => (
+                        <span
+                          key={rt}
+                          className="px-1.5 py-0.5 rounded bg-surface-muted border border-outline text-secondary"
+                        >
+                          route: {rt}
+                        </span>
+                      ))}
+                      {dossier.schemas.slice(0, 4).map((sc) => (
+                        <span
+                          key={sc}
+                          className="px-1.5 py-0.5 rounded bg-surface-muted border border-outline text-on-primary-soft"
+                        >
+                          schema: {sc}
+                        </span>
+                      ))}
+                      {dossier.envVars.slice(0, 4).map((ev) => (
+                        <span
+                          key={ev}
+                          className="px-1.5 py-0.5 rounded bg-surface-muted border border-outline text-warning"
+                        >
+                          env: {ev}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Bridged Web / OpenAPI / Spec URLs */}
+            {externalContextUrls.length > 0 && (
+              <div className="space-y-1">
+                <div className="font-mono text-[10px] uppercase tracking-wider text-secondary">
+                  Bridged Web / OpenAPI Context ({externalContextUrls.length})
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {externalContextUrls.map((item) => (
+                    <span
+                      key={item.url}
+                      className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-surface border border-outline font-mono text-[10px] text-on-surface"
+                    >
+                      <span className="uppercase text-secondary">{item.kind}</span>
+                      <span className="truncate max-w-[260px]">{item.url}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -396,7 +820,7 @@ export function LivePreviewPane() {
             )}
 
             <iframe
-              key={`${activeVersion?.id}-${previewRefreshKey}`}
+              key={`${surfaceMode}-${activeVersion?.id}-${designPresetId}-${previewRefreshKey}`}
               srcDoc={activeHtml}
               title={`AI Stitch Design — ${surfaceMode}`}
               sandbox="allow-scripts allow-forms allow-modals"

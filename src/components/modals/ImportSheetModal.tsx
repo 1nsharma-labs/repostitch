@@ -2,9 +2,11 @@ import { useState, type ChangeEvent } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   extractGitHubReposFromText,
+  extractWebContextUrlsFromText,
   fetchGoogleSheetCsv,
   type ExtractedRepoEntry,
 } from '../../services/sheetImporter';
+import type { ExternalContextUrl } from '../../types/repostitch';
 import { useStitchStore } from '../../store/useStitchStore';
 
 type ImportTab = 'sheet' | 'csv' | 'bulk';
@@ -13,7 +15,8 @@ const SAMPLE_BULK_TEXT = `AI Workspace Stack, https://github.com/shadcn-ui/ui, U
 Streaming Chat, https://github.com/vercel/ai-chatbot, Next.js chat stream
 Visual Canvas, https://github.com/tldraw/tldraw, Whiteboard diagramming
 Docs Viewer, fuma-nama/fumadocs, MDX docs sidebar
-Auth Layer, better-auth/better-auth, Session & role switcher`;
+Auth Layer, better-auth/better-auth, Session & role switcher
+API Spec, https://petstore3.swagger.io/api/v3/openapi.json, OpenAPI schema reference`;
 
 export function ImportSheetModal() {
   const {
@@ -32,6 +35,8 @@ export function ImportSheetModal() {
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [extracted, setExtracted] = useState<ExtractedRepoEntry[]>([]);
   const [selectedSlugs, setSelectedSlugs] = useState<Set<string>>(new Set());
+  const [extractedWebUrls, setExtractedWebUrls] = useState<ExternalContextUrl[]>([]);
+  const [selectedWebUrls, setSelectedWebUrls] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -39,14 +44,20 @@ export function ImportSheetModal() {
 
   const applyExtraction = (text: string) => {
     const entries = extractGitHubReposFromText(text);
+    const webUrls = extractWebContextUrlsFromText(text);
     setExtracted(entries);
-    if (entries.length === 0) {
-      setErrorMsg('No GitHub repositories (owner/repo or github.com/owner/repo) found in the input.');
+    setExtractedWebUrls(webUrls);
+    if (entries.length === 0 && webUrls.length === 0) {
+      setErrorMsg(
+        'No GitHub repositories (owner/repo) or web/OpenAPI URLs found in the input.'
+      );
       setSelectedSlugs(new Set());
+      setSelectedWebUrls(new Set());
     } else {
       setErrorMsg(null);
-      // Pre-select up to top 5 for fast canvas loading
+      // Pre-select up to top 5 repos + up to 6 web URLs for fast canvas loading
       setSelectedSlugs(new Set(entries.slice(0, 5).map((e) => e.slug)));
+      setSelectedWebUrls(new Set(webUrls.slice(0, 6).map((w) => w.url)));
     }
   };
 
@@ -84,8 +95,21 @@ export function ImportSheetModal() {
     });
   };
 
+  const toggleWebUrl = (url: string) => {
+    setSelectedWebUrls((prev) => {
+      const next = new Set(prev);
+      if (next.has(url)) {
+        next.delete(url);
+      } else {
+        next.add(url);
+      }
+      return next;
+    });
+  };
+
   const selectAll = () => {
     setSelectedSlugs(new Set(extracted.map((e) => e.slug)));
+    setSelectedWebUrls(new Set(extractedWebUrls.map((w) => w.url)));
   };
 
   const pickTop5 = () => {
@@ -94,17 +118,19 @@ export function ImportSheetModal() {
 
   const clearSelection = () => {
     setSelectedSlugs(new Set());
+    setSelectedWebUrls(new Set());
   };
 
   const handleLoadRepos = async () => {
     const chosen = Array.from(selectedSlugs);
-    if (chosen.length === 0) return;
+    const chosenWebUrls = extractedWebUrls.filter((w) => selectedWebUrls.has(w.url));
+    if (chosen.length === 0 && chosenWebUrls.length === 0) return;
 
     closeImportSheetModal();
     if (location.pathname === '/workspace') {
-      await importReposFromSheet(chosen);
+      await importReposFromSheet(chosen, chosenWebUrls);
     } else {
-      await launchWorkspaceWithRepos(chosen);
+      await launchWorkspaceWithRepos(chosen, chosenWebUrls);
       navigate('/workspace');
     }
   };
@@ -264,7 +290,7 @@ export function ImportSheetModal() {
                 rows={4}
                 value={bulkText}
                 onChange={(e) => setBulkText(e.target.value)}
-                placeholder="Paste messy lines containing github.com/owner/repo URLs or owner/repo slugs..."
+                placeholder="Paste messy lines containing github.com/owner/repo URLs, owner/repo slugs, or public website / OpenAPI spec URLs..."
                 className="w-full px-3 py-2 rounded bg-surface text-on-surface placeholder-on-surface-muted border border-outline-strong font-mono text-mono-sm focus:border-primary focus:ring-1 focus:ring-primary focus:outline-none"
               />
               <div className="flex justify-end">
@@ -355,11 +381,65 @@ export function ImportSheetModal() {
               </div>
             </div>
           )}
+
+          {/* Extracted Web / OpenAPI / Spec Context URLs */}
+          {extractedWebUrls.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-label text-label-md text-on-surface">
+                  Detected Web / OpenAPI / Spec URLs ({selectedWebUrls.size} of{' '}
+                  {extractedWebUrls.length} bridged)
+                </span>
+                <span className="font-mono text-[11px] text-secondary">
+                  SLASH URL Bridge
+                </span>
+              </div>
+              <div className="max-h-36 overflow-y-auto flex flex-col gap-1.5 pr-0.5">
+                {extractedWebUrls.map((item) => {
+                  const checked = selectedWebUrls.has(item.url);
+                  return (
+                    <label
+                      key={item.url}
+                      className={`flex items-center justify-between gap-3 px-3 py-2 rounded border cursor-pointer transition-colors ${
+                        checked
+                          ? 'bg-surface-elevated border-secondary/60'
+                          : 'bg-surface border-outline hover:border-outline-strong'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleWebUrl(item.url)}
+                          className="w-4 h-4 rounded-sm bg-surface border-outline-strong text-secondary focus:ring-secondary"
+                        />
+                        <span className="px-1.5 py-0.5 rounded bg-surface border border-outline font-mono text-[10px] uppercase text-secondary shrink-0">
+                          {item.kind}
+                        </span>
+                        <span className="font-mono text-mono-sm text-on-surface truncate">
+                          {item.url}
+                        </span>
+                      </span>
+                      {item.note && (
+                        <span className="font-mono text-[11px] text-on-surface-muted truncate max-w-[200px]">
+                          {item.note}
+                        </span>
+                      )}
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
 
         <footer className="px-gutter-lg py-3.5 border-t border-outline bg-surface/60 flex items-center justify-between gap-3 shrink-0">
           <span className="font-mono text-mono-sm text-on-surface-muted">
-            {selectedSlugs.size} {selectedSlugs.size === 1 ? 'repo' : 'repos'} ready to stitch
+            {selectedSlugs.size} {selectedSlugs.size === 1 ? 'repo' : 'repos'}
+            {selectedWebUrls.size > 0
+              ? ` + ${selectedWebUrls.size} web URL${selectedWebUrls.size === 1 ? '' : 's'}`
+              : ''}{' '}
+            ready to stitch
           </span>
           <div className="flex items-center gap-gutter-sm">
             <button
@@ -371,7 +451,7 @@ export function ImportSheetModal() {
             </button>
             <button
               type="button"
-              disabled={selectedSlugs.size === 0}
+              disabled={selectedSlugs.size === 0 && selectedWebUrls.size === 0}
               onClick={() => void handleLoadRepos()}
               className="px-5 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft shadow-[0_0_20px_rgba(139,92,246,0.45)] disabled:opacity-50"
             >

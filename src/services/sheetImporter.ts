@@ -1,3 +1,5 @@
+import type { ExternalContextUrl } from '../types/repostitch';
+
 export interface ExtractedRepoEntry {
   slug: string;
   sourceUrl: string;
@@ -294,6 +296,49 @@ export function extractGitHubReposFromText(rawText: string): ExtractedRepoEntry[
     let slugMatch: RegExpExecArray | null;
     while ((slugMatch = slugRegex.exec(lineWithoutUrls)) !== null) {
       addEntry(slugMatch[1], slugMatch[2], false, line);
+    }
+  }
+
+  return Array.from(seen.values());
+}
+
+export function extractWebContextUrlsFromText(rawText: string): ExternalContextUrl[] {
+  const seen = new Map<string, ExternalContextUrl>();
+  const urlRegex = /https?:\/\/[^\s,"'<>)]+/gi;
+  const lines = rawText.split(/\r?\n/);
+
+  for (const line of lines) {
+    let match: RegExpExecArray | null;
+    while ((match = urlRegex.exec(line)) !== null) {
+      const cleanUrl = match[0].replace(/[),.;:'"!?]+$/, '');
+      const lower = cleanUrl.toLowerCase();
+      if (lower.includes('github.com/')) continue;
+      if (lower.includes('docs.google.com/spreadsheets')) continue;
+
+      try {
+        const parsed = new URL(cleanUrl);
+        if (seen.has(cleanUrl)) continue;
+        let kind: ExternalContextUrl['kind'] = 'webapp';
+        if (/openapi|swagger|\.ya?ml$|\.json$/i.test(lower)) kind = 'openapi';
+        else if (/\/docs\b|readme|guide|wiki|mintlify|fumadocs/i.test(lower)) kind = 'docs';
+        else if (/spec|api|reference/i.test(lower)) kind = 'spec';
+
+        const note = line
+          .replace(cleanUrl, '')
+          .replace(/["',;|]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 64);
+
+        seen.set(cleanUrl, {
+          url: cleanUrl,
+          hostname: parsed.hostname,
+          kind,
+          note: note.length > 2 ? note : undefined,
+        });
+      } catch {
+        // Ignore malformed URLs
+      }
     }
   }
 
