@@ -2,6 +2,7 @@ import type {
   DesignPresetId,
   ExternalContextUrl,
   ProductBlueprint,
+  ProductScreenBrief,
   RepoItem,
   RepoRoleMapping,
   SwarmStepEntry,
@@ -9,35 +10,20 @@ import type {
 import { buildDesignContract } from './designPresets';
 import { fetchRepoContextForSynthesis } from './github';
 import {
+  callLlmCompletion,
+  getStoredGeminiKey,
+  getStoredLlmConfig,
+  hasActiveLlmKey,
+  setStoredGeminiKey,
+  type LlmConfig,
+} from './llmProvider';
+import {
   buildCombinedArchitectureDossierSummary,
   buildFourZoneArchitecture,
   getOrBuildRepoDossier,
 } from './slashGraphDossier';
 
-export const GEMINI_KEY_STORAGE_KEY = 'repostitch_gemini_api_key';
-
-export function getStoredGeminiKey(): string | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const key = window.localStorage.getItem(GEMINI_KEY_STORAGE_KEY);
-    return key && key.trim().length > 0 ? key.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
-export function setStoredGeminiKey(key: string | null): void {
-  if (typeof window === 'undefined') return;
-  try {
-    if (key && key.trim().length > 0) {
-      window.localStorage.setItem(GEMINI_KEY_STORAGE_KEY, key.trim());
-    } else {
-      window.localStorage.removeItem(GEMINI_KEY_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore storage errors
-  }
-}
+export { getStoredGeminiKey, setStoredGeminiKey };
 
 interface RepoEnrichedContext {
   slug: string;
@@ -113,7 +99,8 @@ function inferRepoRole(ctx: RepoEnrichedContext, index: number): { role: string;
 
 export function buildLocalBlueprint(
   projectTitle: string,
-  contexts: Array<Omit<RepoEnrichedContext, 'architectureLayer'> & { architectureLayer?: string }>
+  contexts: Array<Omit<RepoEnrichedContext, 'architectureLayer'> & { architectureLayer?: string }>,
+  brief?: ProductScreenBrief
 ): ProductBlueprint {
   const normalized: RepoEnrichedContext[] = contexts.map((c) => ({
     ...c,
@@ -140,17 +127,21 @@ export function buildLocalBlueprint(
     else productName = normalized[0] ? `${normalized[0].slug.split('/')[1] || normalized[0].slug} Studio` : 'StitchForge App';
   }
 
-  const tagline = hasAI && hasCanvas
-    ? 'Think visually with an AI copilot and live collaborative canvas in one unified workspace.'
-    : hasAI && hasMcp
-      ? 'Orchestrate AI agents, MCP tools, and live telemetry inside one browser control plane.'
-      : hasAI && hasDocs
-        ? 'Interactive documentation paired with an embedded streaming AI assistant.'
-        : `A unified ${normalized.length}-repo product combining ${normalized.map((c) => c.slug).join(', ')}.`;
+  const tagline = brief?.productGoal?.trim()
+    ? brief.productGoal.trim()
+    : hasAI && hasCanvas
+      ? 'Think visually with an AI copilot and live collaborative canvas in one unified workspace.'
+      : hasAI && hasMcp
+        ? 'Orchestrate AI agents, MCP tools, and live telemetry inside one browser control plane.'
+        : hasAI && hasDocs
+          ? 'Interactive documentation paired with an embedded streaming AI assistant.'
+          : `A unified ${normalized.length}-repo product combining ${normalized.map((c) => c.slug).join(', ')}.`;
 
-  const targetAudience = hasAI
-    ? 'Product engineers, indie builders, and AI-native teams shipping interactive tools'
-    : 'Frontend teams and open-source builders prototyping multi-module web apps';
+  const targetAudience = brief?.targetAudience?.trim()
+    ? brief.targetAudience.trim()
+    : hasAI
+      ? 'Product engineers, indie builders, and AI-native teams shipping interactive tools'
+      : 'Frontend teams and open-source builders prototyping multi-module web apps';
 
   const coreProblemSolved = `Eliminates context-switching by unifying ${normalized
     .map((c) => c.slug)
@@ -238,6 +229,23 @@ export function buildLocalBlueprint(
         subtitle: ctx.description || inferRepoRole(ctx, idx).contribution,
         badge: ctx.framework,
         repoSlug: ctx.slug,
+      })),
+    },
+    onboarding: {
+      welcomeHeadline: `Provision your ${productName} workspace in 3 guided steps`,
+      steps: normalized.slice(0, 3).map((ctx, idx) => ({
+        title: `Connect ${ctx.slug.split('/').pop() || ctx.slug}`,
+        description: ctx.description || inferRepoRole(ctx, idx).contribution,
+        repoSlug: ctx.slug,
+      })),
+      roles: ['Builder / Engineer', 'AI Agent Operator', 'Product Designer', 'Team Admin'],
+    },
+    pricing: {
+      billingHeadline: `Scale ${productName} from solo browser prototyping to team deployments`,
+      workflowSteps: normalized.slice(0, 4).map((ctx, idx) => ({
+        stage: `Step ${idx + 1} · ${ctx.architectureLayer}`,
+        repoSlug: ctx.slug,
+        action: ctx.selectedComponents[0] || inferRepoRole(ctx, idx).role,
       })),
     },
   };
@@ -340,6 +348,8 @@ export async function synthesizeProductBlueprint(params: {
   designPresetId?: DesignPresetId;
   githubToken?: string | null;
   geminiApiKey?: string | null;
+  llmConfig?: LlmConfig;
+  productBrief?: ProductScreenBrief;
   onSwarmStep?: (entry: SwarmStepEntry) => void;
 }): Promise<ProductBlueprint> {
   const {
@@ -349,8 +359,15 @@ export async function synthesizeProductBlueprint(params: {
     designPresetId = 'auto',
     githubToken,
     geminiApiKey,
+    llmConfig,
+    productBrief,
     onSwarmStep,
   } = params;
+
+  const resolvedConfig: LlmConfig = llmConfig ?? {
+    ...getStoredLlmConfig(),
+    geminiApiKey: geminiApiKey ?? getStoredLlmConfig().geminiApiKey,
+  };
 
   const swarmLog: SwarmStepEntry[] = [];
   const recordStep = (
@@ -428,13 +445,16 @@ export async function synthesizeProductBlueprint(params: {
   );
 
   // STAGE 3: INVENTOR
-  let draftBlueprint = buildLocalBlueprint(projectTitle, contexts);
-  const activeGeminiKey = geminiApiKey?.trim();
+  let draftBlueprint = buildLocalBlueprint(projectTitle, contexts, productBrief);
 
-  if (activeGeminiKey) {
+  if (hasActiveLlmKey(resolvedConfig)) {
     try {
-      const prompt = `You are the Inventor Agent in a Goal-Retaker Swarm. Given these stitched GitHub repositories and the OpenDesign Contract, invent a cohesive, realistic software product across 3 surfaces (Landing Page, Dashboard, Mobile App).
+      const briefSection = productBrief
+        ? `\nUser Product & Screen Brief:\n- Product Goal: ${productBrief.productGoal}\n- Target Audience: ${productBrief.targetAudience}\n- Requested Screens: ${productBrief.selectedScreens.join(', ')}\n- Extra Guidance: ${productBrief.additionalNotes || 'None'}\n`
+        : '';
 
+      const prompt = `You are the Inventor Agent in a Goal-Retaker Swarm. Given these stitched GitHub repositories, the User Product Brief, and the OpenDesign Contract, invent a cohesive, realistic software product across multiple screens (Landing Page, Dashboard, Mobile App, Onboarding/Auth, Pricing/Workflow).
+${briefSection}
 OpenDesign Contract:
 ${JSON.stringify(contract, null, 2)}
 
@@ -473,39 +493,34 @@ Return ONLY valid JSON matching this exact schema:
     "greeting": "string",
     "quickActions": ["string", "string", "string"],
     "cards": [{ "title": "string", "subtitle": "string", "badge": "string", "repoSlug": "owner/repo" }]
+  },
+  "onboarding": {
+    "welcomeHeadline": "string",
+    "steps": [{ "title": "string", "description": "string", "repoSlug": "owner/repo" }],
+    "roles": ["string", "string", "string"]
+  },
+  "pricing": {
+    "billingHeadline": "string",
+    "workflowSteps": [{ "stage": "string", "repoSlug": "owner/repo", "action": "string" }]
   }
 }`;
 
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-          activeGeminiKey
-        )}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              temperature: 0.7,
-            },
-          }),
-        }
-      );
+      const completion = await callLlmCompletion({
+        config: resolvedConfig,
+        prompt,
+        jsonMode: true,
+        temperature: 0.7,
+      });
 
-      if (!res.ok) {
-        throw new Error(`Gemini API returned ${res.status}`);
-      }
+      const cleanedJson = completion.text
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/```$/i, '')
+        .trim();
 
-      const data = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-      };
-      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!rawText) {
-        throw new Error('Empty response from Gemini API');
-      }
-
-      const parsed = JSON.parse(rawText) as Omit<ProductBlueprint, 'synthesizedBy' | 'generatedAt'>;
+      const parsed = JSON.parse(cleanedJson) as Omit<
+        ProductBlueprint,
+        'synthesizedBy' | 'synthesizedModel' | 'generatedAt'
+      >;
       const fallback = draftBlueprint;
 
       draftBlueprint = {
@@ -529,7 +544,10 @@ Return ONLY valid JSON matching this exact schema:
           ...fallback.mobile,
           ...(parsed.mobile || {}),
         },
-        synthesizedBy: 'gemini',
+        onboarding: parsed.onboarding || fallback.onboarding,
+        pricing: parsed.pricing || fallback.pricing,
+        synthesizedBy: completion.provider,
+        synthesizedModel: completion.model,
         generatedAt: new Date().toISOString(),
       };
     } catch {
@@ -541,7 +559,13 @@ Return ONLY valid JSON matching this exact schema:
     'inventor',
     'Inventor',
     'done',
-    `Synthesized "${draftBlueprint.productName}" (${draftBlueprint.synthesizedBy === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'})`
+    `Synthesized "${draftBlueprint.productName}" (${
+      draftBlueprint.synthesizedBy === 'openrouter'
+        ? `OpenRouter · ${draftBlueprint.synthesizedModel || resolvedConfig.openRouterModel}`
+        : draftBlueprint.synthesizedBy === 'gemini'
+          ? 'Gemini 2.5 Flash'
+          : 'Local Engine'
+    })`
   );
 
   // STAGE 4: TOM & JERRY RETAIKER QUALITY PASS

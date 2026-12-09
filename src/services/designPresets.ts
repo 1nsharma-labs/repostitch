@@ -29,6 +29,8 @@ export interface DesignSystemPreset {
     landing: string;
     dashboard: string;
     mobile: string;
+    onboarding: string;
+    pricing: string;
   };
   promptDirectives: string;
 }
@@ -67,6 +69,8 @@ export const DESIGN_PRESETS: Record<DesignPresetId, DesignSystemPreset> = {
       landing: 'Centered hero with live capture CTA, 2-col capability grid, 3-tier pricing selector',
       dashboard: '230px architecture sidebar, 3-KPI telemetry strip, searchable module grid, interactive command bridge',
       mobile: '356px centered phone frame, quick action pills, stacked repo cards, 4-tab bottom navigation',
+      onboarding: 'Multi-step guided auth/SSO, repo connection checklist, role selector, and launch summary',
+      pricing: 'Billing cycle switcher, interactive 3-tier plan matrix, and live workflow estimator',
     },
     promptDirectives:
       'Adapt contrast, card density, and accent hierarchy to match the stitched repositories while maintaining crisp 1px borders and clean visual separation.',
@@ -104,6 +108,8 @@ export const DESIGN_PRESETS: Record<DesignPresetId, DesignSystemPreset> = {
       landing: 'Dark developer hero with inline waitlist form, technical capability cards, interactive pricing grid',
       dashboard: 'Obsidian split workspace with sidebar nav, KPI cards, filterable module cards, runtime terminal',
       mobile: 'Dark zinc phone shell with pill actions, monospace badges, and cyan active bottom tab',
+      onboarding: 'Obsidian stepper modal flow with OAuth buttons, API token step, and workspace provisioning',
+      pricing: 'Hairline dark comparison matrix with billing toggle and stitched workflow pipeline builder',
     },
     promptDirectives:
       'Use deep obsidian (#09090B) canvas, #18181B cards with crisp 1px #27272A borders, electric violet (#8B5CF6) primary CTAs, and cyan (#06B6D4) telemetry highlights.',
@@ -141,6 +147,8 @@ export const DESIGN_PRESETS: Record<DesignPresetId, DesignSystemPreset> = {
       landing: 'Editorial light hero, clean 2-col feature breakdown, high-contrast Stripe-like pricing tiers',
       dashboard: 'Light sidebar navigation, crisp metric cards, searchable repo modules, clean activity log',
       mobile: 'Clean white mobile card stack over #F1F5F9 shell with indigo action pills',
+      onboarding: 'Stripe-inspired clean step-by-step workspace setup with role selection and SSO options',
+      pricing: 'Crisp SaaS pricing cards with monthly/annual discount toggle and interactive ROI/workflow calculator',
     },
     promptDirectives:
       'Use a clean light-mode SaaS palette (#F8FAFC page ground, pure #FFFFFF cards, #E2E8F0 borders, #0F172A ink, #4F46E5 indigo primary CTAs, and soft elevation shadows).',
@@ -178,6 +186,8 @@ export const DESIGN_PRESETS: Record<DesignPresetId, DesignSystemPreset> = {
       landing: 'Command-center hero with live telemetry pulse, tactical module matrix, deployment tiers',
       dashboard: 'HUD sidebar with stack layers, real-time KPI counters, probe-ready module cards & log console',
       mobile: 'Tactical pocket HUD frame with live status pills and compact telemetry cards',
+      onboarding: 'Security clearance stepper with token validation, node enrollment, and telemetry link check',
+      pricing: 'Operational deployment tiers with node quota estimator and SLA workflow pipeline',
     },
     promptDirectives:
       'Use pitch-dark HUD panels (#04070D / #0B111C), crisp 1px #1E293B grid borders, emerald (#10B981) live signals, amber (#F59E0B) alerts, and dense operational telemetry cards.',
@@ -215,6 +225,8 @@ export const DESIGN_PRESETS: Record<DesignPresetId, DesignSystemPreset> = {
       landing: 'Warm consumer hero with pill waitlist, friendly capability cards, rounded pricing selector',
       dashboard: 'Bright workspace with pill filters, approachable KPI tiles, interactive runner feed',
       mobile: 'Tactile consumer phone app with pill quick-actions, rounded cards, and bottom tab bar',
+      onboarding: 'Friendly 3-step creator/team onboarding carousel with pill toggles and instant launch',
+      pricing: 'Warm pill-based plan cards with interactive team seat & workflow slider',
     },
     promptDirectives:
       'Use warm inviting surfaces (#FFFDF9), rounded-2xl cards with subtle tactile borders, vibrant coral (#FF5A36) and plum (#7C3AED) accents, and friendly consumer-grade micro-interactions.',

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { buildDesignContract, DESIGN_PRESET_LIST } from '../../services/designPresets';
 import { injectGuaranteedBaseStyles } from '../../services/generativeUiEngine';
+import { formatProviderModelBadge } from '../../services/llmProvider';
 import {
   buildCombinedArchitectureDossierSummary,
   buildFourZoneArchitecture,
@@ -33,6 +34,9 @@ export function LivePreviewPane() {
     generateDesign,
     refineDesign,
     productBlueprint,
+    productBrief,
+    openBriefModal,
+    generateAllSelectedScreens,
     swarmSteps,
     isSynthesizing,
     inventProduct,
@@ -165,11 +169,22 @@ export function LivePreviewPane() {
     { key: 'webcontainer', label: 'WebContainer Live' },
   ];
 
-  const surfaces: { key: SurfaceMode; label: string; icon: string }[] = [
+  const allSurfaces: { key: SurfaceMode; label: string; icon: string }[] = [
     { key: 'landing', label: 'Landing Page', icon: 'web' },
     { key: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
     { key: 'mobile', label: 'Mobile App', icon: 'smartphone' },
+    { key: 'onboarding', label: 'Onboarding', icon: 'verified_user' },
+    { key: 'pricing', label: 'Pricing', icon: 'payments' },
   ];
+
+  const surfaces = allSurfaces.filter(
+    (s) =>
+      s.key === 'landing' ||
+      s.key === 'dashboard' ||
+      s.key === 'mobile' ||
+      s.key === surfaceMode ||
+      productBrief.selectedScreens.includes(s.key)
+  );
 
   const phaseLabel: Record<string, string> = {
     idle: 'Waiting for Run Stitch...',
@@ -297,7 +312,7 @@ export function LivePreviewPane() {
         <div
           role="tablist"
           aria-label="Product surface switcher"
-          className="flex items-center gap-1 p-0.5 rounded bg-surface border border-outline"
+          className="flex flex-wrap items-center gap-1 p-0.5 rounded bg-surface border border-outline"
         >
           {surfaces.map((s) => {
             const active = surfaceMode === s.key;
@@ -321,6 +336,14 @@ export function LivePreviewPane() {
               </button>
             );
           })}
+          <button
+            type="button"
+            onClick={openBriefModal}
+            title="Edit Product Goal, Target Audience & Screen Toggles"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-sm font-mono text-[10px] text-secondary hover:bg-surface-elevated transition-colors"
+          >
+            <span>+ Screens / Brief</span>
+          </button>
         </div>
 
         {/* Design System Preset Selector */}
@@ -380,7 +403,7 @@ export function LivePreviewPane() {
 
           <button
             type="button"
-            disabled={isGeneratingDesign}
+            disabled={isGeneratingDesign || isSynthesizing}
             onClick={() => void generateDesign()}
             title="Generate bespoke interactive UI for current surface"
             className="inline-flex items-center gap-1 px-2 py-1 rounded bg-surface border border-outline-strong font-mono text-[11px] text-secondary hover:border-secondary transition-colors disabled:opacity-50"
@@ -389,6 +412,16 @@ export function LivePreviewPane() {
               auto_fix_high
             </span>
             <span>{isGeneratingDesign ? 'Designing...' : 'Generate Design'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isGeneratingDesign || isSynthesizing}
+            onClick={() => void generateAllSelectedScreens()}
+            title={`Build all ${productBrief.selectedScreens.length} screens from Product Brief`}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded bg-primary/15 border border-primary/50 font-mono text-[11px] text-on-primary-soft hover:bg-primary/25 transition-colors disabled:opacity-50"
+          >
+            <span>Build All ({productBrief.selectedScreens.length})</span>
           </button>
         </div>
       </div>
@@ -402,10 +435,16 @@ export function LivePreviewPane() {
             aria-expanded={blueprintExpanded}
             className="flex items-center gap-2 min-w-0 text-left hover:opacity-90"
           >
-            <span className="px-1.5 py-0.5 rounded-sm bg-primary-soft border border-primary/40 font-mono text-[10px] text-on-primary-soft shrink-0">
-              {activeVersion?.source === 'gemini' || productBlueprint.synthesizedBy === 'gemini'
-                ? 'Gemini 2.5'
-                : 'Blueprint'}
+            <span
+              className="px-1.5 py-0.5 rounded-sm bg-primary-soft border border-primary/40 font-mono text-[10px] text-on-primary-soft shrink-0"
+              title="AI Provider & Model used for this screen"
+            >
+              {formatProviderModelBadge(
+                activeVersion?.source !== 'local'
+                  ? activeVersion?.source ?? productBlueprint.synthesizedBy
+                  : productBlueprint.synthesizedBy,
+                activeVersion?.modelId ?? productBlueprint.synthesizedModel
+              )}
             </span>
             <span className="font-label text-label-md text-on-background truncate">
               {productBlueprint.productName}

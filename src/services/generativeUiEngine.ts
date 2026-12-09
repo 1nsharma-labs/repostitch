@@ -2,15 +2,23 @@ import type {
   DesignPresetId,
   ExternalContextUrl,
   ProductBlueprint,
+  ProductScreenBrief,
   RepoItem,
   SurfaceMode,
 } from '../types/repostitch';
 import { buildDesignContract, DESIGN_PRESETS, type DesignSystemPreset } from './designPresets';
+import {
+  callLlmCompletion,
+  getStoredLlmConfig,
+  hasActiveLlmKey,
+  type LlmConfig,
+} from './llmProvider';
 import { getOrBuildRepoDossier } from './slashGraphDossier';
 
 export interface GeneratedDesignResult {
   html: string;
-  source: 'gemini' | 'local';
+  source: 'gemini' | 'openrouter' | 'local';
+  modelId?: string;
   retakeCount?: number;
   retakeNotes?: string[];
 }
@@ -238,21 +246,548 @@ export function buildLocalStitchHtml(params: {
   const radiusBtn = preset.id === 'tactile' ? '9999px' : '8px';
   const primaryText = isLight ? '#FFFFFF' : '#09090B';
 
-  const repoPayload = repos.map((r) => ({
-    slug: r.slug,
-    stack: r.framework,
-    layer: r.architectureLayer,
-    description: r.description,
-    readmeSummary: r.readmeSummary || '',
-    modules: r.components
-      .filter((c) => c.selected && !c.isPlaceholder)
-      .map((c) => ({ name: c.name, kind: c.category, filePath: c.filePath })),
-  }));
+  const repoPayload = repos.map((r) => {
+    const dossier = getOrBuildRepoDossier(r);
+    return {
+      slug: r.slug,
+      stack: r.framework,
+      layer: r.architectureLayer,
+      description: r.description,
+      readmeSummary: r.readmeSummary || '',
+      routes: dossier.routes,
+      schemas: dossier.schemas,
+      envVars: dossier.envVars,
+      modules: r.components
+        .filter((c) => c.selected && !c.isPlaceholder)
+        .map((c) => ({ name: c.name, kind: c.category, filePath: c.filePath })),
+    };
+  });
 
   const safeProduct = escapeHtml(blueprint.productName);
   const safeTagline = escapeHtml(blueprint.tagline);
   const safeHero = escapeHtml(blueprint.landing.heroHeadline);
   const safeSubHero = escapeHtml(blueprint.landing.heroSubheadline);
+  const allRoutes = repoPayload.flatMap((r) => r.routes).slice(0, 6);
+  const allEnvVars = Array.from(new Set(repoPayload.flatMap((r) => r.envVars))).slice(0, 6);
+  const onboardingSteps =
+    blueprint.onboarding?.steps && blueprint.onboarding.steps.length > 0
+      ? blueprint.onboarding.steps
+      : repos.slice(0, 3).map((r) => ({
+          title: `Connect ${r.repo}`,
+          description: r.description,
+          repoSlug: r.slug,
+        }));
+  const onboardingRoles =
+    blueprint.onboarding?.roles && blueprint.onboarding.roles.length > 0
+      ? blueprint.onboarding.roles
+      : ['Builder / Engineer', 'AI Agent Operator', 'Product Designer', 'Team Admin'];
+  const workflowSteps =
+    blueprint.pricing?.workflowSteps && blueprint.pricing.workflowSteps.length > 0
+      ? blueprint.pricing.workflowSteps
+      : repos.slice(0, 4).map((r, idx) => ({
+          stage: `Stage ${idx + 1} · ${r.architectureLayer}`,
+          repoSlug: r.slug,
+          action: r.components.find((c) => c.selected && !c.isPlaceholder)?.name || r.framework,
+        }));
+
+  const sparklineSvg = (color: string) =>
+    `<svg width="72" height="22" viewBox="0 0 72 22" fill="none" aria-hidden="true"><polyline points="2,18 14,13 26,16 38,8 50,11 62,4 70,6" stroke="${color}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+  const surfaceBody =
+    surface === 'landing'
+      ? `
+    <main class="landing-main">
+      <section class="hero">
+        <span class="pill mono" style="color:var(--primary)">
+          ${SVG_ICONS.sparkles}
+          <span>${escapeHtml(blueprint.targetAudience)}</span>
+        </span>
+        <h1>${safeHero}</h1>
+        <p>${safeSubHero}</p>
+        <form id="waitlist-form" class="waitlist-form">
+          <input id="waitlist-email" class="input mono" type="email" required placeholder="engineer@company.dev" style="width:240px" />
+          <button type="submit" class="btn btn-primary">
+            <span id="waitlist-cta">${escapeHtml(blueprint.landing.primaryCta)}</span>
+          </button>
+          <button id="landing-demo-btn" type="button" class="btn btn-ghost">
+            ${SVG_ICONS.play}
+            <span>${escapeHtml(blueprint.landing.secondaryCta)}</span>
+          </button>
+        </form>
+        <div id="waitlist-status" class="mono hidden" style="font-size:12px;color:var(--secondary)"></div>
+      </section>
+
+      <section class="card" id="architecture-interactive">
+        <div class="section-head" style="margin-bottom:10px;">
+          <div>
+            <h2 style="font-size:15px;">Interactive Product Sandbox</h2>
+            <p style="font-size:12px;color:var(--muted);margin-top:2px;">Click any stitched repository layer to inspect live routes, schemas &amp; components</p>
+          </div>
+          <span class="badge-tag mono" style="color:var(--secondary)">${repos.length} modules wired</span>
+        </div>
+        <div id="landing-repo-tabs" class="toolbar-row" style="justify-content:flex-start;gap:6px;margin-bottom:12px;">
+          ${repoPayload
+            .map(
+              (r, idx) => `
+          <button type="button" data-landing-repo="${idx}" class="landing-repo-tab btn ${idx === 0 ? 'btn-primary' : 'btn-ghost'} mono" style="padding:5px 10px;font-size:11px;">
+            ${escapeHtml(r.slug)}
+          </button>`
+            )
+            .join('')}
+        </div>
+        <div id="landing-repo-detail" class="console-box mono" style="max-height:none;"></div>
+      </section>
+
+      <section id="capabilities-section">
+        <div class="section-head">
+          <h2>Synthesized Multi-Stack Capabilities</h2>
+          <input id="landing-cap-filter" class="input mono" type="search" placeholder="Filter capabilities..." style="width:210px;padding:6px 10px;" />
+        </div>
+        <div id="landing-cap-grid" class="grid-2">
+          ${blueprint.landing.features
+            .map(
+              (f, idx) => `
+          <article class="card landing-cap-card" data-cap-text="${escapeHtml(`${f.title} ${f.description} ${f.sourceRepo}`.toLowerCase())}">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+              <span class="mono" style="font-size:11px;color:var(--secondary)">${escapeHtml(f.sourceRepo)}</span>
+              <span class="badge-tag mono">Module #${idx + 1}</span>
+            </div>
+            <h3 style="margin:0 0 6px;font-size:15px;">${escapeHtml(f.title)}</h3>
+            <p style="margin:0;font-size:12px;line-height:1.5;color:var(--muted)">${escapeHtml(f.description)}</p>
+          </article>`
+            )
+            .join('')}
+        </div>
+      </section>
+
+      <section id="pricing-section">
+        <div class="section-head">
+          <h2>Plans &amp; Deployment Tiers</h2>
+          <button id="landing-billing-toggle" type="button" class="btn btn-ghost mono" style="padding:5px 10px;font-size:11px;">Billing: Monthly</button>
+        </div>
+        <div class="grid-3">
+          ${blueprint.landing.pricingTiers
+            .map(
+              (tier, idx) => `
+          <button type="button" data-tier="${escapeHtml(tier.name)}" class="card tier-btn" style="border-color:${idx === 1 ? 'var(--primary)' : 'var(--border)'}">
+            <span class="mono" style="font-size:11px;color:var(--muted)">${escapeHtml(tier.name)}</span>
+            <span class="tier-price" data-base-price="${escapeHtml(tier.price)}">${escapeHtml(tier.price)}</span>
+            <span style="font-size:12px;color:var(--muted);font-weight:400">${escapeHtml(tier.summary)}</span>
+          </button>`
+            )
+            .join('')}
+        </div>
+      </section>
+    </main>`
+      : surface === 'mobile'
+        ? `
+    <main class="mobile-stage">
+      <div class="phone-frame">
+        <div class="phone-notch mono">
+          <span>9:41</span>
+          <span class="notch-bar"></span>
+          <span style="color:var(--secondary)">LIVE</span>
+        </div>
+
+        <div class="phone-body">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div style="min-width:0">
+              <div id="mobile-tab-title" class="mono" style="font-size:11px;color:var(--secondary);text-transform:uppercase">${escapeHtml(blueprint.mobile.tabs[0] || 'Home')}</div>
+              <div style="font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(blueprint.mobile.greeting)}</div>
+            </div>
+            <span class="brand-icon mono" style="border-radius:9999px">${safeProduct.charAt(0).toUpperCase()}</span>
+          </div>
+
+          <div id="mobile-toast" class="phone-card mono hidden" style="padding:8px 10px;border-color:var(--secondary);color:var(--secondary);font-size:11px"></div>
+
+          <!-- Tab 0: Home -->
+          <div class="mobile-panel" data-mobile-panel="0" style="display:flex;flex-direction:column;gap:10px;">
+            <div style="display:flex;flex-wrap:wrap;gap:6px;">
+              ${blueprint.mobile.quickActions
+                .map(
+                  (act) => `
+              <button type="button" data-action="${escapeHtml(act)}" class="mobile-action-btn btn btn-ghost mono" style="padding:5px 10px;border-radius:9999px;font-size:11px">
+                ${escapeHtml(act)}
+              </button>`
+                )
+                .join('')}
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              ${blueprint.mobile.cards
+                .map(
+                  (card) => `
+              <div class="phone-card">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                  <strong style="font-size:12px;color:var(--text)">${escapeHtml(card.title)}</strong>
+                  <span class="badge-tag mono" style="color:var(--primary)">${escapeHtml(card.badge)}</span>
+                </div>
+                <p style="margin:0;font-size:11px;line-height:1.45;color:var(--muted)">${escapeHtml(card.subtitle)}</p>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:4px;">
+                  <span class="mono" style="font-size:10px;color:var(--muted)">${escapeHtml(card.repoSlug)}</span>
+                  <button type="button" data-action="Open ${escapeHtml(card.title)}" class="mobile-action-btn btn btn-ghost mono" style="padding:3px 8px;font-size:10px;">Open →</button>
+                </div>
+              </div>`
+                )
+                .join('')}
+            </div>
+          </div>
+
+          <!-- Tab 1: Workspace -->
+          <div class="mobile-panel hidden" data-mobile-panel="1" style="display:flex;flex-direction:column;gap:8px;">
+            <input id="mobile-mod-search" class="input mono" type="search" placeholder="Search stitched modules..." style="width:100%;" />
+            <div id="mobile-mod-list" style="display:flex;flex-direction:column;gap:8px;">
+              ${repoPayload
+                .map(
+                  (r) => `
+              <div class="phone-card">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <strong class="mono" style="font-size:11px;color:var(--text)">${escapeHtml(r.slug)}</strong>
+                  <span class="mono" style="font-size:10px;color:var(--secondary)">${escapeHtml(r.stack)}</span>
+                </div>
+                <div class="mono" style="font-size:10px;color:var(--muted)">${escapeHtml(r.layer)} · ${r.modules.length || 1} active</div>
+                <button type="button" data-action="Run ${escapeHtml(r.slug)}" class="mobile-action-btn btn btn-primary mono" style="padding:5px 8px;font-size:10px;margin-top:4px;">Trigger Module</button>
+              </div>`
+                )
+                .join('')}
+            </div>
+          </div>
+
+          <!-- Tab 2: Activity -->
+          <div class="mobile-panel hidden" data-mobile-panel="2" style="display:flex;flex-direction:column;gap:8px;">
+            <div class="phone-card">
+              <div style="display:flex;align-items:center;justify-content:space-between;">
+                <span class="mono" style="font-size:11px;color:var(--secondary)">Live Telemetry Pulse</span>
+                ${sparklineSvg(t.secondary)}
+              </div>
+              <p style="font-size:11px;color:var(--muted);margin-top:4px;">All ${repos.length} repositories synced at 38ms HMR latency.</p>
+            </div>
+            ${(allRoutes.length > 0 ? allRoutes : ['/api/health', '/workspace', '/stitch/run'])
+              .map(
+                (rt) => `
+            <div class="phone-card mono" style="font-size:11px;">
+              <div style="display:flex;justify-content:space-between;">
+                <span style="color:var(--text)">200 OK · ${escapeHtml(rt)}</span>
+                <span style="color:var(--secondary)">24ms</span>
+              </div>
+            </div>`
+              )
+              .join('')}
+          </div>
+
+          <!-- Tab 3: Profile -->
+          <div class="mobile-panel hidden" data-mobile-panel="3" style="display:flex;flex-direction:column;gap:8px;">
+            <div class="phone-card">
+              <strong style="font-size:13px;">${safeProduct} Workspace</strong>
+              <p style="font-size:11px;color:var(--muted);margin-top:2px;">${escapeHtml(blueprint.targetAudience)}</p>
+              <div class="mono" style="font-size:10px;color:var(--primary);margin-top:6px;">${repos.length} connected repos · Browser Runtime Ready</div>
+            </div>
+            <button type="button" data-action="Export Mobile Bundle" class="mobile-action-btn btn btn-primary mono" style="width:100%;">Sync Cloud Session</button>
+          </div>
+        </div>
+
+        <nav class="phone-tabs" aria-label="Mobile bottom navigation">
+          ${blueprint.mobile.tabs
+            .slice(0, 4)
+            .map(
+              (tab, idx) => `
+          <button type="button" data-mobile-tab="${escapeHtml(tab)}" data-mobile-idx="${idx}" class="mobile-tab-btn mono ${idx === 0 ? 'active' : ''}">
+            ${getMobileTabIcon(tab, idx)}
+            <span>${escapeHtml(tab)}</span>
+          </button>`
+            )
+            .join('')}
+        </nav>
+      </div>
+    </main>`
+        : surface === 'onboarding'
+          ? `
+    <main class="landing-main" style="max-width:760px;">
+      <section class="hero" style="padding:26px 24px;text-align:left;align-items:stretch;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <span class="pill mono" style="color:var(--secondary)">Guided Workspace Setup</span>
+          <span id="onboard-progress-label" class="mono" style="font-size:11px;color:var(--muted)">Step 1 of 3</span>
+        </div>
+        <h1 style="font-size:clamp(22px,3vw,30px);margin-top:4px;">${escapeHtml(
+          blueprint.onboarding?.welcomeHeadline || `Provision ${blueprint.productName} in 3 steps`
+        )}</h1>
+        <p style="max-width:none;">Configure authentication, verify connected repositories (${repos.length}), and launch your live ${safeProduct} workspace.</p>
+
+        <div class="grid-3" style="margin-top:8px;">
+          ${['1. Role & Auth', '2. Connect Stack', '3. Launch Ready']
+            .map(
+              (lbl, idx) => `
+          <button type="button" data-onboard-step="${idx}" class="onboard-step-btn btn ${idx === 0 ? 'btn-primary' : 'btn-ghost'} mono" style="justify-content:flex-start;">
+            ${lbl}
+          </button>`
+            )
+            .join('')}
+        </div>
+
+        <div id="onboard-step-0" class="onboard-panel card" style="margin-top:8px;display:flex;flex-direction:column;gap:12px;">
+          <strong style="font-size:13px;">Choose your primary workspace role</strong>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            ${onboardingRoles
+              .map(
+                (role, idx) => `
+            <button type="button" class="onboard-role-btn btn ${idx === 0 ? 'btn-secondary' : 'btn-ghost'}" data-role="${escapeHtml(role)}">
+              ${escapeHtml(role)}
+            </button>`
+              )
+              .join('')}
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <input id="onboard-org-input" class="input" type="text" value="${safeProduct} Team" style="flex:1;min-width:200px;" aria-label="Workspace Name" />
+            <button type="button" data-goto-step="1" class="onboard-next-btn btn btn-primary">Continue to Stack →</button>
+          </div>
+        </div>
+
+        <div id="onboard-step-1" class="onboard-panel card hidden" style="margin-top:8px;display:flex;flex-direction:column;gap:10px;">
+          <strong style="font-size:13px;">Verify Stitched Repository Integrations</strong>
+          ${onboardingSteps
+            .map(
+              (st, idx) => `
+          <label class="stack-item" style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;cursor:pointer;">
+            <div>
+              <div style="font-size:12px;font-weight:600;">${idx + 1}. ${escapeHtml(st.title)}</div>
+              <div class="mono" style="font-size:10px;color:var(--secondary);margin-top:2px;">${escapeHtml(st.repoSlug)}</div>
+              <div style="font-size:11px;color:var(--muted);margin-top:2px;">${escapeHtml(st.description)}</div>
+            </div>
+            <input type="checkbox" checked style="width:16px;height:16px;margin-top:2px;" />
+          </label>`
+            )
+            .join('')}
+          <div style="display:flex;justify-content:space-between;gap:8px;margin-top:4px;">
+            <button type="button" data-goto-step="0" class="onboard-next-btn btn btn-ghost">← Back</button>
+            <button type="button" data-goto-step="2" class="onboard-next-btn btn btn-primary">Provision Environment →</button>
+          </div>
+        </div>
+
+        <div id="onboard-step-2" class="onboard-panel card hidden" style="margin-top:8px;display:flex;flex-direction:column;gap:10px;">
+          <strong style="font-size:13px;color:var(--secondary)">✓ Environment Ready for Launch</strong>
+          <div class="console-box mono">
+            <div>✓ Authenticated role: <span id="onboard-selected-role">${escapeHtml(onboardingRoles[0])}</span></div>
+            <div>✓ Mounted ${repos.length} repositories (${repos.map((r) => escapeHtml(r.framework)).join(', ')})</div>
+            <div>✓ Required env keys detected: ${allEnvVars.length > 0 ? allEnvVars.map(escapeHtml).join(', ') : 'ZERO_CONFIG_BROWSER_MODE'}</div>
+          </div>
+          <div style="display:flex;justify-content:space-between;gap:8px;">
+            <button type="button" data-goto-step="1" class="onboard-next-btn btn btn-ghost">← Back</button>
+            <button id="onboard-finish-btn" type="button" class="btn btn-primary">Finish &amp; Open Workspace ✓</button>
+          </div>
+          <div id="onboard-done-msg" class="mono hidden" style="font-size:11px;color:var(--secondary)"></div>
+        </div>
+      </section>
+    </main>`
+          : surface === 'pricing'
+            ? `
+    <main class="landing-main">
+      <section class="hero" style="padding:28px 24px;">
+        <span class="pill mono" style="color:var(--primary)">Pricing &amp; Stitched Workflow Studio</span>
+        <h1 style="font-size:clamp(22px,3vw,32px);">${escapeHtml(
+          blueprint.pricing?.billingHeadline || `Scale ${blueprint.productName} across your team`
+        )}</h1>
+        <p>${safeTagline}</p>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:4px;">
+          <button id="pricing-monthly-btn" type="button" class="btn btn-primary mono">Monthly</button>
+          <button id="pricing-annual-btn" type="button" class="btn btn-ghost mono">Annual (Save 20%)</button>
+        </div>
+      </section>
+
+      <section class="grid-3">
+        ${blueprint.landing.pricingTiers
+          .map(
+            (tier, idx) => `
+        <button type="button" data-tier="${escapeHtml(tier.name)}" class="card tier-btn" style="border-color:${idx === 1 ? 'var(--primary)' : 'var(--border)'}">
+          <span class="mono" style="font-size:11px;color:var(--secondary)">${escapeHtml(tier.name)}</span>
+          <span class="tier-price" data-base-price="${escapeHtml(tier.price)}">${escapeHtml(tier.price)}</span>
+          <span style="font-size:12px;color:var(--muted);font-weight:400">${escapeHtml(tier.summary)}</span>
+          <span class="mono" style="font-size:11px;color:var(--primary);margin-top:8px;">Select ${escapeHtml(tier.name)} →</span>
+        </button>`
+          )
+          .join('')}
+      </section>
+
+      <section class="card" style="display:flex;flex-direction:column;gap:12px;">
+        <div class="section-head" style="margin-bottom:0;">
+          <div>
+            <h2 style="font-size:15px;">Interactive Workflow Pipeline &amp; Usage Estimator</h2>
+            <p style="font-size:12px;color:var(--muted);margin-top:2px;">Toggle stitched workflow stages and adjust team seats to estimate monthly throughput</p>
+          </div>
+          <span id="workflow-estimate-badge" class="pill mono">5 seats · 125k runs/mo</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+          <label class="mono" style="font-size:11px;color:var(--muted);">Team Seats:</label>
+          <input id="workflow-seats-range" type="range" min="1" max="50" value="5" style="flex:1;min-width:180px;padding:0;" />
+        </div>
+        <div class="grid-2">
+          ${workflowSteps
+            .map(
+              (wf) => `
+          <label class="stack-item" style="display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;">
+            <div style="min-width:0;">
+              <div class="mono" style="font-size:10px;color:var(--secondary)">${escapeHtml(wf.stage)}</div>
+              <div style="font-size:12px;font-weight:600;margin-top:2px;">${escapeHtml(wf.action)}</div>
+              <div class="mono" style="font-size:10px;color:var(--muted)">${escapeHtml(wf.repoSlug)}</div>
+            </div>
+            <input type="checkbox" checked class="workflow-stage-toggle" style="width:16px;height:16px;" />
+          </label>`
+            )
+            .join('')}
+        </div>
+        <div id="pricing-selected-status" class="mono" style="font-size:11px;color:var(--secondary)"></div>
+      </section>
+    </main>`
+            : `
+    <div class="dash-layout">
+      <aside class="dash-sidebar">
+        <div class="nav-list">
+          ${['Overview', 'Modules & APIs', 'Telemetry & Runs', 'Settings / Env']
+            .map(
+              (nav, idx) => `
+          <button type="button" data-nav="${escapeHtml(nav)}" data-dash-panel-idx="${idx}" class="dash-nav-btn ${idx === 0 ? 'active' : ''}">
+            <span>${escapeHtml(nav)}</span>
+            ${SVG_ICONS.chevronRight}
+          </button>`
+            )
+            .join('')}
+        </div>
+
+        <div class="stack-list">
+          <div class="mono" style="font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);padding:0 4px;">
+            Architecture Stack
+          </div>
+          ${repos
+            .map(
+              (r) => `
+          <div class="stack-item">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <span class="mono" style="font-size:11px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(r.slug)}</span>
+              <span class="mono" style="font-size:10px;color:var(--secondary);flex-shrink:0">${escapeHtml(r.framework)}</span>
+            </div>
+            <div class="mono" style="font-size:10px;color:var(--muted);margin-top:2px">${escapeHtml(r.architectureLayer)}</div>
+          </div>`
+            )
+            .join('')}
+        </div>
+      </aside>
+
+      <main class="dash-main">
+        <section class="grid-3">
+          ${blueprint.dashboard.kpis
+            .map(
+              (kpi, idx) => `
+          <div class="card kpi-card">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <span class="mono" style="font-size:11px;color:var(--muted)">${escapeHtml(kpi.label)}</span>
+              ${sparklineSvg(idx % 2 === 0 ? t.primary : t.secondary)}
+            </div>
+            <span class="kpi-val">${escapeHtml(kpi.value)}</span>
+            <span class="mono" style="font-size:11px;color:var(--secondary)">${escapeHtml(kpi.delta)}</span>
+          </div>`
+            )
+            .join('')}
+        </section>
+
+        <!-- Panel 0: Overview -->
+        <div class="dash-panel" data-dash-panel="0" style="display:flex;flex-direction:column;gap:14px;">
+          <section class="toolbar-row">
+            <input id="module-search" class="input mono" type="search" placeholder="Filter stitched modules, APIs, or agents..." style="flex:1;min-width:200px" />
+            <span id="active-section-label" class="mono" style="font-size:11px;color:var(--muted)">
+              View: Overview
+            </span>
+          </section>
+
+          <section id="modules-grid" class="grid-2"></section>
+
+          <section class="card" style="display:flex;flex-direction:column;gap:10px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--text)">
+                <span style="color:var(--primary);display:inline-flex">${SVG_ICONS.terminal}</span>
+                <span>Interactive Runtime Bridge</span>
+              </span>
+              <span class="mono" style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px">${safeTagline}</span>
+            </div>
+            <div id="bridge-log" class="console-box mono">
+              <div>✓ ${safeProduct} initialized with ${repos.length} polyglot repositories.</div>
+            </div>
+            <form id="bridge-form" class="bridge-form">
+              <input id="bridge-input" class="input mono" type="text" placeholder="Run a prompt, API probe, or agent command..." />
+              <button type="submit" class="btn btn-secondary">Execute</button>
+            </form>
+          </section>
+        </div>
+
+        <!-- Panel 1: Modules & APIs -->
+        <div class="dash-panel hidden" data-dash-panel="1" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="card">
+            <div class="section-head">
+              <h2>Detected Routes &amp; API Surface</h2>
+              <span class="badge-tag mono">${allRoutes.length || 3} endpoints</span>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Endpoint / Route</th>
+                  <th>Source Stack</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${(allRoutes.length > 0 ? allRoutes : ['/api/stitch', '/api/agents/run', '/workspace'])
+                  .map(
+                    (rt, idx) => `
+                <tr>
+                  <td class="mono" style="color:var(--secondary)">${escapeHtml(rt)}</td>
+                  <td class="mono">${escapeHtml(repoPayload[idx % Math.max(1, repoPayload.length)]?.slug || 'workspace')}</td>
+                  <td class="mono">200 READY</td>
+                  <td><button type="button" data-probe-route="${escapeHtml(rt)}" class="probe-route-btn btn btn-ghost mono" style="padding:4px 8px;font-size:11px;">Probe</button></td>
+                </tr>`
+                  )
+                  .join('')}
+              </tbody>
+            </table>
+            <div id="probe-output" class="mono hidden" style="margin-top:10px;font-size:11px;color:var(--secondary)"></div>
+          </div>
+        </div>
+
+        <!-- Panel 2: Telemetry & Runs -->
+        <div class="dash-panel hidden" data-dash-panel="2" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="card">
+            <div class="section-head">
+              <h2>Swarm &amp; Module Execution Telemetry</h2>
+              ${sparklineSvg(t.primary)}
+            </div>
+            <div class="console-box mono" style="max-height:220px;">
+              <div>[Scout] Indexed ${repos.length} repositories across ${Array.from(new Set(repos.map((r) => r.architectureLayer))).join(', ')}</div>
+              <div>[Architect] Verified OpenDesign tokens &amp; 4-Zone Architecture</div>
+              <div>[Inventor] Synthesized ${safeProduct} multi-screen product blueprint</div>
+              <div>[Runtime] Ready for browser interactive execution</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel 3: Settings / Env -->
+        <div class="dash-panel hidden" data-dash-panel="3" style="display:flex;flex-direction:column;gap:12px;">
+          <div class="card">
+            <div class="section-head">
+              <h2>Environment &amp; Runtime Keys</h2>
+              <span class="badge-tag mono">${allEnvVars.length} env keys</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              ${(allEnvVars.length > 0 ? allEnvVars : ['NEXT_PUBLIC_APP_URL', 'OPENAI_API_KEY', 'DATABASE_URL'])
+                .map(
+                  (ev) => `
+              <div class="stack-item" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <span class="mono" style="font-size:11px;color:var(--text)">${escapeHtml(ev)}</span>
+                <span class="badge-tag mono" style="color:var(--secondary)">MOCKED_IN_BROWSER</span>
+              </div>`
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>`;
 
   const rawHtml = `<!DOCTYPE html>
 <html lang="en" class="${isLight ? '' : 'dark'}">
@@ -317,7 +852,7 @@ export function buildLocalStitchHtml(params: {
     }
 
     /* Landing Surface */
-    .landing-main { max-width: 980px; width: 100%; margin: 0 auto; padding: 24px 18px 40px; display: flex; flex-direction: column; gap: 28px; }
+    .landing-main { max-width: 980px; width: 100%; margin: 0 auto; padding: 24px 18px 40px; display: flex; flex-direction: column; gap: 24px; }
     .hero {
       background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card);
       padding: 36px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px;
@@ -328,7 +863,7 @@ export function buildLocalStitchHtml(params: {
     .waitlist-form { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
     .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
     .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
-    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
     .section-head h2 { font-size: 16px; font-weight: 600; }
     .badge-tag {
       display: inline-block; padding: 2px 8px; border-radius: 6px;
@@ -368,7 +903,7 @@ export function buildLocalStitchHtml(params: {
     .console-box {
       background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-btn);
       padding: 10px 12px; font-size: 11px; color: var(--muted);
-      max-height: 130px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
+      max-height: 140px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
     }
     .bridge-form { display: flex; gap: 8px; }
     .bridge-form .input { flex: 1; min-width: 0; }
@@ -432,200 +967,7 @@ export function buildLocalStitchHtml(params: {
       </div>
     </header>
 
-    ${
-      surface === 'landing'
-        ? `
-    <main class="landing-main">
-      <section class="hero">
-        <span class="pill mono" style="color:var(--primary)">
-          ${SVG_ICONS.sparkles}
-          <span>${escapeHtml(blueprint.targetAudience)}</span>
-        </span>
-        <h1>${safeHero}</h1>
-        <p>${safeSubHero}</p>
-        <form id="waitlist-form" class="waitlist-form">
-          <input id="waitlist-email" class="input mono" type="email" required placeholder="engineer@company.dev" style="width:240px" />
-          <button type="submit" class="btn btn-primary">
-            <span id="waitlist-cta">${escapeHtml(blueprint.landing.primaryCta)}</span>
-          </button>
-        </form>
-        <div id="waitlist-status" class="mono hidden" style="font-size:12px;color:var(--secondary)"></div>
-      </section>
-
-      <section>
-        <div class="section-head">
-          <h2>Synthesized Multi-Stack Capabilities</h2>
-          <span class="mono" style="font-size:11px;color:var(--muted)">${repos.length} repositories wired</span>
-        </div>
-        <div class="grid-2">
-          ${blueprint.landing.features
-            .map(
-              (f, idx) => `
-          <article class="card">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-              <span class="mono" style="font-size:11px;color:var(--secondary)">${escapeHtml(f.sourceRepo)}</span>
-              <span class="badge-tag mono">Module #${idx + 1}</span>
-            </div>
-            <h3 style="margin:0 0 6px;font-size:15px;">${escapeHtml(f.title)}</h3>
-            <p style="margin:0;font-size:12px;line-height:1.5;color:var(--muted)">${escapeHtml(f.description)}</p>
-          </article>`
-            )
-            .join('')}
-        </div>
-      </section>
-
-      <section class="grid-3">
-        ${blueprint.landing.pricingTiers
-          .map(
-            (tier, idx) => `
-        <button type="button" data-tier="${escapeHtml(tier.name)}" class="card tier-btn" style="border-color:${idx === 1 ? 'var(--primary)' : 'var(--border)'}">
-          <span class="mono" style="font-size:11px;color:var(--muted)">${escapeHtml(tier.name)}</span>
-          <span class="tier-price">${escapeHtml(tier.price)}</span>
-          <span style="font-size:12px;color:var(--muted);font-weight:400">${escapeHtml(tier.summary)}</span>
-        </button>`
-          )
-          .join('')}
-      </section>
-    </main>`
-        : surface === 'mobile'
-          ? `
-    <main class="mobile-stage">
-      <div class="phone-frame">
-        <div class="phone-notch mono">
-          <span>9:41</span>
-          <span class="notch-bar"></span>
-          <span style="color:var(--secondary)">LIVE</span>
-        </div>
-
-        <div class="phone-body">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <div style="min-width:0">
-              <div id="mobile-tab-title" class="mono" style="font-size:11px;color:var(--secondary);text-transform:uppercase">${escapeHtml(blueprint.mobile.tabs[0] || 'Home')}</div>
-              <div style="font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(blueprint.mobile.greeting)}</div>
-            </div>
-            <span class="brand-icon mono" style="border-radius:9999px">${safeProduct.charAt(0).toUpperCase()}</span>
-          </div>
-
-          <div style="display:flex;flex-wrap:wrap;gap:6px;">
-            ${blueprint.mobile.quickActions
-              .map(
-                (act) => `
-            <button type="button" data-action="${escapeHtml(act)}" class="mobile-action-btn btn btn-ghost mono" style="padding:5px 10px;border-radius:9999px;font-size:11px">
-              ${escapeHtml(act)}
-            </button>`
-              )
-              .join('')}
-          </div>
-
-          <div id="mobile-toast" class="phone-card mono hidden" style="padding:8px 10px;border-color:var(--secondary);color:var(--secondary);font-size:11px"></div>
-
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            ${blueprint.mobile.cards
-              .map(
-                (card) => `
-            <div class="phone-card">
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-                <strong style="font-size:12px;color:var(--text)">${escapeHtml(card.title)}</strong>
-                <span class="badge-tag mono" style="color:var(--primary)">${escapeHtml(card.badge)}</span>
-              </div>
-              <p style="margin:0;font-size:11px;line-height:1.45;color:var(--muted)">${escapeHtml(card.subtitle)}</p>
-              <div class="mono" style="font-size:10px;color:var(--muted)">${escapeHtml(card.repoSlug)}</div>
-            </div>`
-              )
-              .join('')}
-          </div>
-        </div>
-
-        <nav class="phone-tabs" aria-label="Mobile bottom navigation">
-          ${blueprint.mobile.tabs
-            .slice(0, 4)
-            .map(
-              (tab, idx) => `
-          <button type="button" data-mobile-tab="${escapeHtml(tab)}" class="mobile-tab-btn mono ${idx === 0 ? 'active' : ''}">
-            ${getMobileTabIcon(tab, idx)}
-            <span>${escapeHtml(tab)}</span>
-          </button>`
-            )
-            .join('')}
-        </nav>
-      </div>
-    </main>`
-          : `
-    <div class="dash-layout">
-      <aside class="dash-sidebar">
-        <div class="nav-list">
-          ${blueprint.dashboard.navItems
-            .map(
-              (nav, idx) => `
-          <button type="button" data-nav="${escapeHtml(nav)}" class="dash-nav-btn ${idx === 0 ? 'active' : ''}">
-            <span>${escapeHtml(nav)}</span>
-            ${SVG_ICONS.chevronRight}
-          </button>`
-            )
-            .join('')}
-        </div>
-
-        <div class="stack-list">
-          <div class="mono" style="font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);padding:0 4px;">
-            Architecture Stack
-          </div>
-          ${repos
-            .map(
-              (r) => `
-          <div class="stack-item">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-              <span class="mono" style="font-size:11px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(r.slug)}</span>
-              <span class="mono" style="font-size:10px;color:var(--secondary);flex-shrink:0">${escapeHtml(r.framework)}</span>
-            </div>
-            <div class="mono" style="font-size:10px;color:var(--muted);margin-top:2px">${escapeHtml(r.architectureLayer)}</div>
-          </div>`
-            )
-            .join('')}
-        </div>
-      </aside>
-
-      <main class="dash-main">
-        <section class="grid-3">
-          ${blueprint.dashboard.kpis
-            .map(
-              (kpi) => `
-          <div class="card kpi-card">
-            <span class="mono" style="font-size:11px;color:var(--muted)">${escapeHtml(kpi.label)}</span>
-            <span class="kpi-val">${escapeHtml(kpi.value)}</span>
-            <span class="mono" style="font-size:11px;color:var(--secondary)">${escapeHtml(kpi.delta)}</span>
-          </div>`
-            )
-            .join('')}
-        </section>
-
-        <section class="toolbar-row">
-          <input id="module-search" class="input mono" type="search" placeholder="Filter stitched modules, APIs, or agents..." style="flex:1;min-width:200px" />
-          <span id="active-section-label" class="mono" style="font-size:11px;color:var(--muted)">
-            View: ${escapeHtml(blueprint.dashboard.navItems[0] || 'Overview')}
-          </span>
-        </section>
-
-        <section id="modules-grid" class="grid-2"></section>
-
-        <section class="card" style="display:flex;flex-direction:column;gap:10px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-            <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--text)">
-              <span style="color:var(--primary);display:inline-flex">${SVG_ICONS.terminal}</span>
-              <span>Interactive Runtime Bridge</span>
-            </span>
-            <span class="mono" style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px">${safeTagline}</span>
-          </div>
-          <div id="bridge-log" class="console-box mono">
-            <div>✓ ${safeProduct} initialized with ${repos.length} polyglot repositories.</div>
-          </div>
-          <form id="bridge-form" class="bridge-form">
-            <input id="bridge-input" class="input mono" type="text" placeholder="Run a prompt, API probe, or agent command..." />
-            <button type="submit" class="btn btn-secondary">Execute</button>
-          </form>
-        </section>
-      </main>
-    </div>`
-    }
+    ${surfaceBody}
   </div>
 
   <script>
@@ -677,6 +1019,96 @@ export function buildLocalStitchHtml(params: {
 
     renderModules();
 
+    function renderLandingRepoDetail(idx) {
+      const box = document.getElementById('landing-repo-detail');
+      const r = REPOS[idx];
+      if (!box || !r) return;
+      box.innerHTML =
+        '<div><strong style="color:' + TOKENS.text + '">' + r.slug + '</strong> · <span style="color:' + TOKENS.secondary + '">' + r.stack + ' (' + r.layer + ')</span></div>' +
+        '<div>Routes: ' + (r.routes.length ? r.routes.join(', ') : '/workspace') + '</div>' +
+        '<div>Schemas: ' + (r.schemas.length ? r.schemas.join(', ') : 'CoreConfig') + '</div>' +
+        '<div>Selected Modules: ' + (r.modules.length ? r.modules.map((m) => m.name).join(', ') : 'Default Adapter') + '</div>';
+    }
+    renderLandingRepoDetail(0);
+
+    document.querySelectorAll('.landing-repo-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.landing-repo-tab').forEach((b) => {
+          b.classList.remove('btn-primary');
+          b.classList.add('btn-ghost');
+        });
+        btn.classList.remove('btn-ghost');
+        btn.classList.add('btn-primary');
+        renderLandingRepoDetail(Number(btn.getAttribute('data-landing-repo') || 0));
+      });
+    });
+
+    const landingFilter = document.getElementById('landing-cap-filter');
+    if (landingFilter) {
+      landingFilter.addEventListener('input', (e) => {
+        const q = (e.target.value || '').trim().toLowerCase();
+        document.querySelectorAll('.landing-cap-card').forEach((card) => {
+          const text = card.getAttribute('data-cap-text') || '';
+          card.classList.toggle('hidden', Boolean(q && !text.includes(q)));
+        });
+      });
+    }
+
+    const landingDemoBtn = document.getElementById('landing-demo-btn');
+    if (landingDemoBtn) {
+      landingDemoBtn.addEventListener('click', () => {
+        const target = document.getElementById('architecture-interactive');
+        if (target) target.scrollIntoView({ behavior: 'smooth' });
+      });
+    }
+
+    let isAnnual = false;
+    function updateBilling(annual) {
+      isAnnual = annual;
+      document.querySelectorAll('.tier-price').forEach((el) => {
+        const base = el.getAttribute('data-base-price') || '';
+        const match = base.match(/\\$(\\d+)/);
+        if (match && Number(match[1]) > 0) {
+          const discounted = Math.max(1, Math.round(Number(match[1]) * 0.8));
+          el.textContent = annual ? '$' + discounted + '/mo (annual)' : base;
+        }
+      });
+      const lbl = document.getElementById('landing-billing-toggle');
+      if (lbl) lbl.textContent = annual ? 'Billing: Annual (-20%)' : 'Billing: Monthly';
+    }
+
+    const landingBillingToggle = document.getElementById('landing-billing-toggle');
+    if (landingBillingToggle) {
+      landingBillingToggle.addEventListener('click', () => updateBilling(!isAnnual));
+    }
+    const pmBtn = document.getElementById('pricing-monthly-btn');
+    const paBtn = document.getElementById('pricing-annual-btn');
+    if (pmBtn && paBtn) {
+      pmBtn.addEventListener('click', () => {
+        pmBtn.className = 'btn btn-primary mono';
+        paBtn.className = 'btn btn-ghost mono';
+        updateBilling(false);
+      });
+      paBtn.addEventListener('click', () => {
+        paBtn.className = 'btn btn-primary mono';
+        pmBtn.className = 'btn btn-ghost mono';
+        updateBilling(true);
+      });
+    }
+
+    const seatsRange = document.getElementById('workflow-seats-range');
+    const estBadge = document.getElementById('workflow-estimate-badge');
+    function updateWorkflowEst() {
+      if (!seatsRange || !estBadge) return;
+      const seats = Number(seatsRange.value || 5);
+      const activeStages = document.querySelectorAll('.workflow-stage-toggle:checked').length;
+      estBadge.textContent = seats + ' seats · ' + (seats * Math.max(1, activeStages) * 25) + 'k runs/mo';
+    }
+    if (seatsRange) seatsRange.addEventListener('input', updateWorkflowEst);
+    document.querySelectorAll('.workflow-stage-toggle').forEach((cb) => {
+      cb.addEventListener('change', updateWorkflowEst);
+    });
+
     const searchEl = document.getElementById('module-search');
     if (searchEl) {
       searchEl.addEventListener('input', (e) => renderModules(e.target.value));
@@ -686,8 +1118,22 @@ export function buildLocalStitchHtml(params: {
       btn.addEventListener('click', () => {
         document.querySelectorAll('.dash-nav-btn').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
+        const idx = btn.getAttribute('data-dash-panel-idx');
+        document.querySelectorAll('.dash-panel').forEach((panel) => {
+          panel.classList.toggle('hidden', panel.getAttribute('data-dash-panel') !== idx);
+        });
         const lbl = document.getElementById('active-section-label');
         if (lbl) lbl.textContent = 'View: ' + btn.getAttribute('data-nav');
+      });
+    });
+
+    document.querySelectorAll('.probe-route-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const out = document.getElementById('probe-output');
+        if (out) {
+          out.classList.remove('hidden');
+          out.textContent = '✓ GET ' + btn.getAttribute('data-probe-route') + ' -> 200 OK (19ms · browser mock active)';
+        }
       });
     });
 
@@ -740,6 +1186,8 @@ export function buildLocalStitchHtml(params: {
       btn.addEventListener('click', () => {
         document.querySelectorAll('.tier-btn').forEach((b) => (b.style.borderColor = TOKENS.border));
         btn.style.borderColor = TOKENS.primary;
+        const pStatus = document.getElementById('pricing-selected-status');
+        if (pStatus) pStatus.textContent = '✓ Selected ' + btn.getAttribute('data-tier') + ' plan';
       });
     });
 
@@ -747,10 +1195,24 @@ export function buildLocalStitchHtml(params: {
       btn.addEventListener('click', () => {
         document.querySelectorAll('.mobile-tab-btn').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
+        const idx = btn.getAttribute('data-mobile-idx');
+        document.querySelectorAll('.mobile-panel').forEach((panel) => {
+          panel.classList.toggle('hidden', panel.getAttribute('data-mobile-panel') !== idx);
+        });
         const title = document.getElementById('mobile-tab-title');
         if (title) title.textContent = btn.getAttribute('data-mobile-tab');
       });
     });
+
+    const mobileSearch = document.getElementById('mobile-mod-search');
+    if (mobileSearch) {
+      mobileSearch.addEventListener('input', (e) => {
+        const q = (e.target.value || '').trim().toLowerCase();
+        document.querySelectorAll('#mobile-mod-list > .phone-card').forEach((card) => {
+          card.classList.toggle('hidden', Boolean(q && !card.textContent.toLowerCase().includes(q)));
+        });
+      });
+    }
 
     document.querySelectorAll('.mobile-action-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -761,6 +1223,41 @@ export function buildLocalStitchHtml(params: {
         }
       });
     });
+
+    function setOnboardStep(stepIdx) {
+      const lbl = document.getElementById('onboard-progress-label');
+      if (lbl) lbl.textContent = 'Step ' + (Number(stepIdx) + 1) + ' of 3';
+      document.querySelectorAll('.onboard-panel').forEach((p, idx) => {
+        p.classList.toggle('hidden', idx !== Number(stepIdx));
+      });
+      document.querySelectorAll('.onboard-step-btn').forEach((b, idx) => {
+        b.className = 'onboard-step-btn btn ' + (idx === Number(stepIdx) ? 'btn-primary' : 'btn-ghost') + ' mono';
+      });
+    }
+    document.querySelectorAll('.onboard-step-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setOnboardStep(btn.getAttribute('data-onboard-step') || '0'));
+    });
+    document.querySelectorAll('.onboard-next-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setOnboardStep(btn.getAttribute('data-goto-step') || '0'));
+    });
+    document.querySelectorAll('.onboard-role-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.onboard-role-btn').forEach((b) => (b.className = 'onboard-role-btn btn btn-ghost'));
+        btn.className = 'onboard-role-btn btn btn-secondary';
+        const out = document.getElementById('onboard-selected-role');
+        if (out) out.textContent = btn.getAttribute('data-role') || '';
+      });
+    });
+    const finishBtn = document.getElementById('onboard-finish-btn');
+    if (finishBtn) {
+      finishBtn.addEventListener('click', () => {
+        const msg = document.getElementById('onboard-done-msg');
+        if (msg) {
+          msg.classList.remove('hidden');
+          msg.textContent = '✓ ${safeProduct} provisioned and ready. Switch to Dashboard tab to start!';
+        }
+      });
+    }
   </script>
 </body>
 </html>`;
@@ -845,13 +1342,27 @@ export async function generateStitchHtml(params: {
   surface: SurfaceMode;
   presetId: DesignPresetId;
   geminiApiKey?: string | null;
+  llmConfig?: LlmConfig;
+  productBrief?: ProductScreenBrief;
 }): Promise<GeneratedDesignResult> {
-  const { blueprint, repos, externalContextUrls = [], surface, presetId, geminiApiKey } = params;
-  const activeKey = geminiApiKey?.trim();
+  const {
+    blueprint,
+    repos,
+    externalContextUrls = [],
+    surface,
+    presetId,
+    geminiApiKey,
+    llmConfig,
+    productBrief,
+  } = params;
+  const resolvedConfig: LlmConfig = llmConfig ?? {
+    ...getStoredLlmConfig(),
+    geminiApiKey: geminiApiKey ?? getStoredLlmConfig().geminiApiKey,
+  };
   const preset = resolveEffectivePreset(presetId, repos);
   const contract = buildDesignContract(presetId, repos);
 
-  if (!activeKey) {
+  if (!hasActiveLlmKey(resolvedConfig)) {
     const audited = auditAndRetakeHtml({
       html: buildLocalStitchHtml({ blueprint, repos, surface, presetId }),
       blueprint,
@@ -890,10 +1401,18 @@ export async function generateStitchHtml(params: {
 
   const surfaceInstruction =
     surface === 'landing'
-      ? 'Design a conversion-grade SaaS / Developer Product LANDING PAGE with hero, interactive demo/waitlist form, capability showcase derived from every stitched repo, architecture preview card, and interactive pricing/CTA.'
+      ? 'Design a conversion-grade real-world .com SaaS / Developer Product LANDING PAGE with sticky navbar, hero with interactive email capture, interactive multi-repo architecture sandbox/tabs, filterable capability showcase derived from every stitched repo, and monthly/annual pricing toggle.'
       : surface === 'mobile'
-        ? 'Design a sleek MOBILE APP wrapped inside a centered 360px phone viewport frame with status bar, interactive quick actions, gesture-friendly cards driven by the repos, a working interactive drawer/sheet or modal, and a clickable bottom tab bar that switches views.'
-        : 'Design a rich, human-usable interactive WEB APPLICATION DASHBOARD combining all stitched repos into a cohesive workspace: sidebar navigation switching real views, KPI metrics, interactive controls/filters, live simulated API/Agent/Tool execution outputs, and clean inline SVG charts/sparklines.';
+        ? 'Design a sleek MOBILE APP wrapped inside a centered 360px phone viewport frame with status bar, interactive quick actions, gesture-friendly cards driven by the repos, and a clickable 4-tab bottom navigation bar (`Home`, `Workspace`, `Activity`, `Profile`) that genuinely switches between 4 distinct views inside the phone body.'
+        : surface === 'onboarding'
+          ? 'Design a sleek 3-step ONBOARDING & AUTH flow for this product: SSO/workspace setup, role selection pills, interactive stitched repo connection checklist + detected .env validation, and a provisioning completion screen.'
+          : surface === 'pricing'
+            ? 'Design a complete PRICING & WORKFLOW STUDIO page: Monthly/Annual discount toggle, 3 interactive tier comparison cards, and an interactive Stitched Workflow Pipeline Builder with team seats / monthly runs estimator.'
+            : 'Design a rich, human-usable interactive WEB APPLICATION DASHBOARD combining all stitched repos into a cohesive workspace: sidebar navigation switching real views (`Overview`, `Modules & APIs`, `Telemetry`, `Settings`), KPI metrics with SVG sparklines, interactive controls/filters, live simulated API/Agent/Tool execution outputs, and a working command bridge.';
+
+  const briefPromptContext = productBrief
+    ? `\nUser Product & Screen Brief:\n- Product Goal: ${productBrief.productGoal}\n- Target Audience: ${productBrief.targetAudience}\n- Extra Notes: ${productBrief.additionalNotes || 'None'}\n`
+    : '';
 
   const prompt = `You are a Principal UI/UX Engineer and Frontend Architect (Google Stitch + OpenDesign quality).
 
@@ -902,7 +1421,7 @@ Product Name: ${blueprint.productName}
 Tagline: ${blueprint.tagline}
 Target Audience: ${blueprint.targetAudience}
 Core Problem Solved: ${blueprint.coreProblemSolved}
-
+${briefPromptContext}
 Stitched Repositories & SlashGraph Dossiers:
 ${JSON.stringify(repoSummaries, null, 2)}
 
@@ -930,33 +1449,14 @@ CRITICAL Self-Containment & Styling Requirements:
 5. Make the UI genuinely interactive with Vanilla JavaScript inside a <script> tag: working tab switches, live search/filters, clickable action buttons that update DOM state realistically, interactive forms/drawers, and realistic domain-specific data derived from every stitched repo (ZERO "Lorem ipsum" or empty placeholders).`;
 
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-        activeKey
-      )}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.75,
-          },
-        }),
-      }
-    );
-
-    if (!res.ok) {
-      throw new Error(`Gemini API returned ${res.status}`);
-    }
-
-    const data = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-    const extracted = extractCleanHtmlDocument(rawText);
+    const completion = await callLlmCompletion({
+      config: resolvedConfig,
+      prompt,
+      temperature: 0.75,
+    });
+    const extracted = extractCleanHtmlDocument(completion.text);
     if (!extracted) {
-      throw new Error('Gemini output did not contain valid HTML');
+      throw new Error('LLM output did not contain valid HTML');
     }
     const audited = auditAndRetakeHtml({
       html: extracted,
@@ -967,7 +1467,8 @@ CRITICAL Self-Containment & Styling Requirements:
     });
     return {
       html: audited.html,
-      source: 'gemini',
+      source: completion.provider,
+      modelId: completion.model,
       retakeCount: audited.retakeCount,
       retakeNotes: audited.retakeNotes,
     };
@@ -1063,11 +1564,24 @@ export async function refineStitchHtml(params: {
   blueprint: ProductBlueprint;
   repos: RepoItem[];
   geminiApiKey?: string | null;
+  llmConfig?: LlmConfig;
 }): Promise<GeneratedDesignResult> {
-  const { currentHtml, instruction, surface, presetId, blueprint, repos, geminiApiKey } = params;
-  const activeKey = geminiApiKey?.trim();
+  const {
+    currentHtml,
+    instruction,
+    surface,
+    presetId,
+    blueprint,
+    repos,
+    geminiApiKey,
+    llmConfig,
+  } = params;
+  const resolvedConfig: LlmConfig = llmConfig ?? {
+    ...getStoredLlmConfig(),
+    geminiApiKey: geminiApiKey ?? getStoredLlmConfig().geminiApiKey,
+  };
 
-  if (!activeKey) {
+  if (!hasActiveLlmKey(resolvedConfig)) {
     return {
       html: applyLocalRefinement(currentHtml, instruction, repos, surface, blueprint, presetId),
       source: 'local',
@@ -1095,37 +1609,19 @@ Instructions:
 - Output ONLY the complete updated HTML5 document starting with <!DOCTYPE html> and ending with </html> (NO markdown fences, NO commentary).`;
 
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
-        activeKey
-      )}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            temperature: 0.65,
-          },
-        }),
-      }
-    );
-
-    if (!res.ok) {
-      throw new Error(`Gemini API returned ${res.status}`);
-    }
-
-    const data = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-    const extracted = extractCleanHtmlDocument(rawText);
+    const completion = await callLlmCompletion({
+      config: resolvedConfig,
+      prompt,
+      temperature: 0.65,
+    });
+    const extracted = extractCleanHtmlDocument(completion.text);
     if (!extracted) {
       throw new Error('Refined HTML invalid');
     }
     return {
       html: injectGuaranteedBaseStyles(extracted, presetId, repos),
-      source: 'gemini',
+      source: completion.provider,
+      modelId: completion.model,
     };
   } catch {
     return {

@@ -7,6 +7,7 @@ import type {
   PreviewDevice,
   PreviewMode,
   ProductBlueprint,
+  ProductScreenBrief,
   RepoAccent,
   RepoItem,
   RepoLibraryTab,
@@ -36,10 +37,23 @@ import {
 } from '../services/webcontainer';
 import {
   buildLocalBlueprint,
-  getStoredGeminiKey,
-  setStoredGeminiKey,
   synthesizeProductBlueprint,
 } from '../services/productSynthesizer';
+import {
+  DEFAULT_GEMINI_MODEL,
+  getStoredGeminiKey,
+  getStoredLlmConfig,
+  getStoredLlmProvider,
+  getStoredOpenRouterKey,
+  getStoredOpenRouterModel,
+  hasActiveLlmKey,
+  setStoredGeminiKey,
+  setStoredLlmProvider,
+  setStoredOpenRouterKey,
+  setStoredOpenRouterModel,
+  type LlmConfig,
+  type LlmProviderId,
+} from '../services/llmProvider';
 import {
   buildLocalStitchHtml,
   generateStitchHtml,
@@ -66,9 +80,14 @@ interface StitchState {
   isGitHubModalOpen: boolean;
   isImportSheetModalOpen: boolean;
   isGeminiModalOpen: boolean;
+  isBriefModalOpen: boolean;
   githubToken: string | null;
   githubUser: GitHubUser | null;
   geminiApiKey: string | null;
+  openRouterApiKey: string | null;
+  llmProvider: LlmProviderId;
+  openRouterModel: string;
+  productBrief: ProductScreenBrief;
   viewMode: ViewMode;
   previewMode: PreviewMode;
   surfaceMode: SurfaceMode;
@@ -119,6 +138,7 @@ interface StitchState {
   autoStitch: () => Promise<void>;
   inventProduct: () => Promise<void>;
   generateDesign: (surfaceOverride?: SurfaceMode) => Promise<void>;
+  generateAllSelectedScreens: () => Promise<void>;
   refineDesign: (instruction: string) => Promise<void>;
   setDesignPreset: (presetId: DesignPresetId) => Promise<void>;
   selectHtmlVersion: (index: number) => void;
@@ -135,7 +155,17 @@ interface StitchState {
   closeImportSheetModal: () => void;
   openGeminiModal: () => void;
   closeGeminiModal: () => void;
+  openBriefModal: () => void;
+  closeBriefModal: () => void;
+  updateProductBrief: (updates: Partial<ProductScreenBrief>) => void;
+  proposeBriefFromRepos: () => ProductScreenBrief;
   saveGeminiApiKey: (key: string | null) => void;
+  saveLlmSettings: (settings: {
+    provider: LlmProviderId;
+    geminiApiKey: string | null;
+    openRouterApiKey: string | null;
+    openRouterModel: string;
+  }) => void;
   connectGitHubToken: (token: string) => Promise<void>;
   disconnectGitHub: () => void;
   hydrateGitHubSession: () => Promise<void>;
@@ -247,8 +277,74 @@ function buildInitialHtmlVersions(
         timestamp: ts,
       },
     ],
+    onboarding: [
+      {
+        id: `v1-onboarding-${Date.now()}`,
+        versionLabel: 'v1',
+        html: buildLocalStitchHtml({ blueprint, repos, surface: 'onboarding', presetId }),
+        prompt: 'Initial synthesized onboarding & auth flow',
+        presetId,
+        source: 'local',
+        timestamp: ts,
+      },
+    ],
+    pricing: [
+      {
+        id: `v1-pricing-${Date.now()}`,
+        versionLabel: 'v1',
+        html: buildLocalStitchHtml({ blueprint, repos, surface: 'pricing', presetId }),
+        prompt: 'Initial synthesized pricing & workflow builder',
+        presetId,
+        source: 'local',
+        timestamp: ts,
+      },
+    ],
   };
 }
+
+function buildProposedBrief(
+  repos: RepoItem[],
+  presetId: DesignPresetId,
+  llmConfig: LlmConfig
+): ProductScreenBrief {
+  const combined = repos
+    .map((r) => `${r.slug} ${r.description} ${r.architectureLayer} ${r.framework}`)
+    .join(' ')
+    .toLowerCase();
+
+  let goalPreset: ProductScreenBrief['productGoalPreset'] = 'saas';
+  let productGoal = `Unified web application combining ${repos.map((r) => r.repo).slice(0, 3).join(', ')} into an end-to-end user product`;
+  let targetAudience = 'Product engineers, teams, and power users seeking a unified workflow';
+
+  if (/ai|agent|llm|mcp|chat|copilot|rag|nemotron/.test(combined)) {
+    goalPreset = 'ai-workspace';
+    productGoal = `AI Agent Workspace & Collaborative Studio uniting ${repos.map((r) => r.repo).slice(0, 3).join(' + ')} with live tool execution`;
+    targetAudience = 'AI builders, product teams, and operators orchestrating multi-agent workflows';
+  } else if (/shop|commerce|market|store|pay|stripe/.test(combined)) {
+    goalPreset = 'marketplace';
+    productGoal = `Interactive SaaS Marketplace & Operator Portal powered by ${repos.map((r) => r.repo).slice(0, 3).join(' + ')}`;
+    targetAudience = 'Merchants, buyers, and marketplace operators';
+  } else if (/canvas|draw|editor|design|media|creator|video|blog|docs/.test(combined)) {
+    goalPreset = 'creator-tool';
+    productGoal = `Interactive Creator Studio & Visual Workspace combining ${repos.map((r) => r.repo).slice(0, 3).join(' + ')}`;
+    targetAudience = 'Designers, creators, and collaborative product teams';
+  }
+
+  return {
+    productGoalPreset: goalPreset,
+    productGoal,
+    targetAudience,
+    selectedScreens: ['landing', 'dashboard', 'mobile'],
+    designPresetId: presetId,
+    preferredProvider: llmConfig.provider,
+    preferredModel:
+      llmConfig.provider === 'openrouter' ? llmConfig.openRouterModel : DEFAULT_GEMINI_MODEL,
+    additionalNotes: '',
+  };
+}
+
+const INITIAL_LLM_CONFIG = getStoredLlmConfig();
+const INITIAL_BRIEF = buildProposedBrief(DEFAULT_WORKSPACE_REPOS, 'auto', INITIAL_LLM_CONFIG);
 
 let sessionHydrated = false;
 
@@ -270,16 +366,21 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   isGitHubModalOpen: false,
   isImportSheetModalOpen: false,
   isGeminiModalOpen: false,
+  isBriefModalOpen: false,
   githubToken: getStoredGitHubToken(),
   githubUser: null,
   geminiApiKey: getStoredGeminiKey(),
+  openRouterApiKey: getStoredOpenRouterKey(),
+  llmProvider: getStoredLlmProvider(),
+  openRouterModel: getStoredOpenRouterModel(),
+  productBrief: INITIAL_BRIEF,
   viewMode: 'split',
   previewMode: 'stitch',
   surfaceMode: 'dashboard',
   previewDevice: 'desktop',
   designPresetId: 'auto',
   htmlVersions: buildInitialHtmlVersions(INITIAL_BLUEPRINT, DEFAULT_WORKSPACE_REPOS, 'auto'),
-  activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0 },
+  activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
   isGeneratingDesign: false,
   productBlueprint: INITIAL_BLUEPRINT,
   externalContextUrls: [],
@@ -370,6 +471,12 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         fourZoneArchitecture: buildFourZoneArchitecture(initialRepos, webUrls),
         combinedDossierSummary: buildCombinedArchitectureDossierSummary(initialRepos, webUrls),
       };
+      const nextBrief = buildProposedBrief(initialRepos, state.designPresetId, {
+        provider: state.llmProvider,
+        geminiApiKey: state.geminiApiKey,
+        openRouterApiKey: state.openRouterApiKey,
+        openRouterModel: state.openRouterModel,
+      });
       return {
         workspaceRepos: initialRepos,
         libraryRepos: [
@@ -381,9 +488,10 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         inspectedRepoId: null,
         isExportModalOpen: false,
         externalContextUrls: webUrls,
+        productBrief: nextBrief,
         productBlueprint: nextBlueprint,
         htmlVersions: buildInitialHtmlVersions(nextBlueprint, initialRepos, state.designPresetId),
-        activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0 },
+        activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
         consoleLogs: [
           {
             id: `launch-${Date.now()}`,
@@ -835,11 +943,22 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     const connectedIds = new Set(state.connections.map((c) => c.source));
     const connectedRepos = state.workspaceRepos.filter((r) => connectedIds.has(r.id));
     const targetRepos = connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
+    const llmConfig: LlmConfig = {
+      provider: state.llmProvider,
+      geminiApiKey: state.geminiApiKey,
+      openRouterApiKey: state.openRouterApiKey,
+      openRouterModel: state.openRouterModel,
+    };
+    const modelDesc = hasActiveLlmKey(llmConfig)
+      ? llmConfig.provider === 'openrouter'
+        ? `OpenRouter · ${llmConfig.openRouterModel}`
+        : `Gemini · ${DEFAULT_GEMINI_MODEL}`
+      : 'local engine';
 
     set({ isSynthesizing: true, swarmSteps: [] });
     get().appendLog(
       'info',
-      `[swarm] Starting Scout → Architect → Inventor → Tom/Jerry Retaker (${state.geminiApiKey ? 'Gemini 2.5 Flash' : 'local engine'})...`
+      `[swarm] Starting Scout → Architect → Inventor → Tom/Jerry Retaker (${modelDesc})...`
     );
 
     try {
@@ -849,6 +968,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         designPresetId: state.designPresetId,
         githubToken: state.githubToken,
         geminiApiKey: state.geminiApiKey,
+        llmConfig,
+        productBrief: state.productBrief,
         externalContextUrls: state.externalContextUrls,
         onSwarmStep: (entry) => {
           set((prev) => ({ swarmSteps: [...prev.swarmSteps, entry] }));
@@ -863,12 +984,12 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         swarmSteps: blueprint.swarmLog ?? prev.swarmSteps,
         isSynthesizing: false,
         htmlVersions: buildInitialHtmlVersions(blueprint, targetRepos, prev.designPresetId),
-        activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0 },
+        activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
         previewRefreshKey: prev.previewRefreshKey + 1,
       }));
       get().appendLog(
         'success',
-        `✓ Invented "${blueprint.productName}" (${blueprint.synthesizedBy === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Synthesizer'}${blueprint.retakeCount ? ` · ${blueprint.retakeCount} retakes` : ''})`
+        `✓ Invented "${blueprint.productName}" (${blueprint.synthesizedBy === 'openrouter' ? `OpenRouter · ${blueprint.synthesizedModel || llmConfig.openRouterModel}` : blueprint.synthesizedBy === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Synthesizer'}${blueprint.retakeCount ? ` · ${blueprint.retakeCount} retakes` : ''})`
       );
     } catch (err) {
       set({ isSynthesizing: false });
@@ -883,11 +1004,22 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     const connectedIds = new Set(state.connections.map((c) => c.source));
     const connectedRepos = state.workspaceRepos.filter((r) => connectedIds.has(r.id));
     const targetRepos = connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
+    const llmConfig: LlmConfig = {
+      provider: state.llmProvider,
+      geminiApiKey: state.geminiApiKey,
+      openRouterApiKey: state.openRouterApiKey,
+      openRouterModel: state.openRouterModel,
+    };
+    const modelLabel = hasActiveLlmKey(llmConfig)
+      ? llmConfig.provider === 'openrouter'
+        ? `OpenRouter · ${llmConfig.openRouterModel}`
+        : `Gemini · ${DEFAULT_GEMINI_MODEL}`
+      : 'local generator';
 
     set({ isGeneratingDesign: true, previewMode: 'stitch' });
     get().appendLog(
       'info',
-      `[stitch-ui] Generating bespoke ${targetSurface} UI (${state.designPresetId} preset · ${state.geminiApiKey ? 'Gemini 2.5 Flash' : 'local generator'})...`
+      `[stitch-ui] Generating bespoke ${targetSurface} UI (${state.designPresetId} preset · ${modelLabel})...`
     );
 
     try {
@@ -897,6 +1029,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         surface: targetSurface,
         presetId: state.designPresetId,
         geminiApiKey: state.geminiApiKey,
+        llmConfig,
+        productBrief: state.productBrief,
         externalContextUrls: state.externalContextUrls,
       });
 
@@ -910,6 +1044,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           prompt: `Generated ${targetSurface} (${prev.designPresetId})`,
           presetId: prev.designPresetId,
           source: result.source,
+          modelId: result.modelId,
           retakeCount: result.retakeCount ?? 0,
           retakeNotes: result.retakeNotes ?? [],
           timestamp: nowTime(),
@@ -930,13 +1065,39 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
       get().appendLog(
         'success',
-        `✓ Rendered ${targetSurface} design (${result.source === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'}${result.retakeCount ? ` · ${result.retakeCount} Tom/Jerry retakes` : ''})`
+        `✓ Rendered ${targetSurface} design (${result.source === 'openrouter' ? `OpenRouter · ${result.modelId || llmConfig.openRouterModel}` : result.source === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'}${result.retakeCount ? ` · ${result.retakeCount} Tom/Jerry retakes` : ''})`
       );
     } catch (err) {
       set({ isGeneratingDesign: false });
       const msg = err instanceof Error ? err.message : 'Design generation failed';
       get().appendLog('warning', `! ${msg}`);
     }
+  },
+
+  generateAllSelectedScreens: async () => {
+    const state = get();
+    const screens: SurfaceMode[] =
+      state.productBrief.selectedScreens.length > 0
+        ? state.productBrief.selectedScreens
+        : ['landing', 'dashboard', 'mobile'];
+
+    get().appendLog(
+      'info',
+      `[multi-screen] Building ${screens.length} screens from Product Brief (${screens.join(', ')})...`
+    );
+    await get().inventProduct();
+
+    for (const screen of screens) {
+      await get().generateDesign(screen);
+    }
+
+    if (!screens.includes(get().surfaceMode)) {
+      set({ surfaceMode: screens[0] });
+    }
+    get().appendLog(
+      'success',
+      `✓ Built all ${screens.length} selected screens (${screens.join(', ')})`
+    );
   },
 
   refineDesign: async (instruction) => {
@@ -958,6 +1119,12 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     const connectedIds = new Set(state.connections.map((c) => c.source));
     const connectedRepos = state.workspaceRepos.filter((r) => connectedIds.has(r.id));
     const targetRepos = connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
+    const llmConfig: LlmConfig = {
+      provider: state.llmProvider,
+      geminiApiKey: state.geminiApiKey,
+      openRouterApiKey: state.openRouterApiKey,
+      openRouterModel: state.openRouterModel,
+    };
 
     set({ isGeneratingDesign: true, previewMode: 'stitch' });
     get().appendLog('info', `[refine] Applying "${trimmed}" to ${surface} UI...`);
@@ -971,6 +1138,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         blueprint: state.productBlueprint,
         repos: targetRepos,
         geminiApiKey: state.geminiApiKey,
+        llmConfig,
       });
 
       set((prev) => {
@@ -983,6 +1151,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           prompt: trimmed,
           presetId: prev.designPresetId,
           source: result.source,
+          modelId: result.modelId,
           timestamp: nowTime(),
         };
         const updatedList = [...list, newEntry];
@@ -1009,11 +1178,12 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
   setDesignPreset: async (presetId) => {
     const state = get();
-    set({
+    set((prev) => ({
       designPresetId: presetId,
+      productBrief: { ...prev.productBrief, designPresetId: presetId },
       htmlVersions: buildInitialHtmlVersions(state.productBlueprint, state.workspaceRepos, presetId),
-      activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0 },
-    });
+      activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
+    }));
     await get().generateDesign();
   },
 
@@ -1102,12 +1272,71 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   closeImportSheetModal: () => set({ isImportSheetModalOpen: false }),
   openGeminiModal: () => set({ isGeminiModalOpen: true }),
   closeGeminiModal: () => set({ isGeminiModalOpen: false }),
+  openBriefModal: () => set({ isBriefModalOpen: true }),
+  closeBriefModal: () => set({ isBriefModalOpen: false }),
+  updateProductBrief: (updates) =>
+    set((state) => {
+      const nextBrief = { ...state.productBrief, ...updates };
+      const syncUpdates: Partial<StitchState> = { productBrief: nextBrief };
+      if (updates.designPresetId) {
+        syncUpdates.designPresetId = updates.designPresetId;
+      }
+      if (updates.preferredProvider) {
+        setStoredLlmProvider(updates.preferredProvider);
+        syncUpdates.llmProvider = updates.preferredProvider;
+      }
+      if (updates.preferredModel && (updates.preferredProvider ?? state.llmProvider) === 'openrouter') {
+        setStoredOpenRouterModel(updates.preferredModel);
+        syncUpdates.openRouterModel = updates.preferredModel;
+      }
+      return syncUpdates;
+    }),
+  proposeBriefFromRepos: () => {
+    const state = get();
+    const proposed = buildProposedBrief(state.workspaceRepos, state.designPresetId, {
+      provider: state.llmProvider,
+      geminiApiKey: state.geminiApiKey,
+      openRouterApiKey: state.openRouterApiKey,
+      openRouterModel: state.openRouterModel,
+    });
+    set({ productBrief: proposed });
+    return proposed;
+  },
   saveGeminiApiKey: (key) => {
     setStoredGeminiKey(key);
     set({ geminiApiKey: key });
     get().appendLog(
       'info',
-      key ? '[ai] Saved Gemini 2.5 Flash API key' : '[ai] Cleared Gemini API key (using local synthesizer)'
+      key ? '[ai] Saved Gemini 2.5 Flash API key' : '[ai] Cleared Gemini API key'
+    );
+  },
+  saveLlmSettings: ({ provider, geminiApiKey, openRouterApiKey, openRouterModel }) => {
+    setStoredLlmProvider(provider);
+    setStoredGeminiKey(geminiApiKey);
+    setStoredOpenRouterKey(openRouterApiKey);
+    setStoredOpenRouterModel(openRouterModel);
+    set((state) => ({
+      llmProvider: provider,
+      geminiApiKey,
+      openRouterApiKey,
+      openRouterModel,
+      productBrief: {
+        ...state.productBrief,
+        preferredProvider: provider,
+        preferredModel: provider === 'openrouter' ? openRouterModel : DEFAULT_GEMINI_MODEL,
+      },
+    }));
+    const activeLabel =
+      provider === 'openrouter'
+        ? `OpenRouter (${openRouterModel})`
+        : `Gemini (${DEFAULT_GEMINI_MODEL})`;
+    get().appendLog(
+      'success',
+      `✓ AI Provider set to ${activeLabel}${
+        (provider === 'openrouter' ? openRouterApiKey : geminiApiKey)
+          ? ' — API key stored locally'
+          : ' — using local engine fallback until key is added'
+      }`
     );
   },
 

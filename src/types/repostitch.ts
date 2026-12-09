@@ -154,6 +154,8 @@ export interface DesignContract {
     landing: string;
     dashboard: string;
     mobile: string;
+    onboarding: string;
+    pricing: string;
   };
   repoBindings: Array<{
     slug: string;
@@ -163,12 +165,26 @@ export interface DesignContract {
   }>;
 }
 
+export type ProductGoalPreset = 'ai-workspace' | 'saas' | 'marketplace' | 'creator-tool' | 'custom';
+
+export interface ProductScreenBrief {
+  productGoalPreset: ProductGoalPreset;
+  productGoal: string;
+  targetAudience: string;
+  selectedScreens: SurfaceMode[];
+  designPresetId: DesignPresetId;
+  preferredProvider: 'gemini' | 'openrouter';
+  preferredModel: string;
+  additionalNotes: string;
+}
+
 export interface ProductBlueprint {
   productName: string;
   tagline: string;
   targetAudience: string;
   coreProblemSolved: string;
-  synthesizedBy: 'gemini' | 'local';
+  synthesizedBy: 'gemini' | 'openrouter' | 'local';
+  synthesizedModel?: string;
   generatedAt: string;
   repoRoleMap: RepoRoleMapping[];
   fourZoneArchitecture?: FourZoneArchitecture;
@@ -218,6 +234,23 @@ export interface ProductBlueprint {
       repoSlug: string;
     }>;
   };
+  onboarding?: {
+    welcomeHeadline: string;
+    steps: Array<{
+      title: string;
+      description: string;
+      repoSlug: string;
+    }>;
+    roles: string[];
+  };
+  pricing?: {
+    billingHeadline: string;
+    workflowSteps: Array<{
+      stage: string;
+      repoSlug: string;
+      action: string;
+    }>;
+  };
 }
 
 export type DesignPresetId = 'auto' | 'obsidian' | 'crisp-saas' | 'dark-ops' | 'tactile';
@@ -228,7 +261,8 @@ export interface StitchHtmlVersion {
   html: string;
   prompt: string;
   presetId: DesignPresetId;
-  source: 'gemini' | 'local';
+  source: 'gemini' | 'openrouter' | 'local';
+  modelId?: string;
   retakeCount?: number;
   retakeNotes?: string[];
   timestamp: string;
@@ -236,7 +270,7 @@ export interface StitchHtmlVersion {
 
 export type ViewMode = 'canvas' | 'split' | 'preview';
 export type PreviewMode = 'stitch' | 'webcontainer';
-export type SurfaceMode = 'landing' | 'dashboard' | 'mobile';
+export type SurfaceMode = 'landing' | 'dashboard' | 'mobile' | 'onboarding' | 'pricing';
 export type PreviewDevice = 'desktop' | 'tablet' | 'mobile';
 export type RepoLibraryTab = 'public' | 'private' | 'trending';
 export type WebContainerPhase =

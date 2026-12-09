@@ -110,6 +110,15 @@ export function ExportShareModal() {
       zip.file('stitched-design.html', activeStitchHtml);
     }
 
+    (['landing', 'dashboard', 'mobile', 'onboarding', 'pricing'] as const).forEach((surfaceKey) => {
+      const list = htmlVersions[surfaceKey] ?? [];
+      const idx = activeHtmlVersionIndex[surfaceKey] ?? Math.max(0, list.length - 1);
+      const html = list[idx]?.html;
+      if (html) {
+        zip.file(`screens/${surfaceKey}.html`, html);
+      }
+    });
+
     const blob = await zip.generateAsync({ type: 'blob' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

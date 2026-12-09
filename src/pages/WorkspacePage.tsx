@@ -9,6 +9,7 @@ import { ExportShareModal } from '../components/modals/ExportShareModal';
 import { ConnectGitHubModal } from '../components/modals/ConnectGitHubModal';
 import { ImportSheetModal } from '../components/modals/ImportSheetModal';
 import { GeminiKeyModal } from '../components/modals/GeminiKeyModal';
+import { ProductBriefModal } from '../components/modals/ProductBriefModal';
 import { useStitchStore } from '../store/useStitchStore';
 import type { ViewMode } from '../types/repostitch';
 
@@ -22,15 +23,21 @@ export function WorkspacePage() {
     webContainerPhase,
     githubUser,
     geminiApiKey,
+    openRouterApiKey,
+    llmProvider,
     isSynthesizing,
     isGeneratingDesign,
     autoStitch,
     openExportModal,
     openGitHubModal,
     openGeminiModal,
+    openBriefModal,
     hydrateGitHubSession,
     bootWebContainer,
   } = useStitchStore();
+
+  const hasActiveAiKey =
+    llmProvider === 'openrouter' ? Boolean(openRouterApiKey) : Boolean(geminiApiKey);
 
   useEffect(() => {
     void hydrateGitHubSession();
@@ -121,19 +128,33 @@ export function WorkspacePage() {
           })}
         </div>
 
-        {/* Right: AI Key, Auto-Stitch UI, Share / Export, GitHub Avatar */}
+        {/* Right: AI Provider Key, Product Brief, Auto-Stitch UI, Share / Export, GitHub Avatar */}
         <div className="flex items-center gap-gutter-sm shrink-0">
           <button
             type="button"
             onClick={openGeminiModal}
-            title="Configure Gemini 2.5 Flash API Key"
+            title="Configure Gemini or OpenRouter (Nemotron) API Key"
             className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-elevated"
           >
             <span
-              className={`w-1.5 h-1.5 rounded-full ${geminiApiKey ? 'bg-success' : 'bg-on-surface-muted'}`}
+              className={`w-1.5 h-1.5 rounded-full ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`}
               aria-hidden="true"
             />
-            <span className="hidden md:inline">AI Key</span>
+            <span className="hidden md:inline">
+              {llmProvider === 'openrouter' ? 'OpenRouter' : 'Gemini'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={openBriefModal}
+            title="Define Product Goal, Screens & Model Brief"
+            className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-secondary border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
+          >
+            <span className="material-symbols-outlined text-[15px]" aria-hidden="true">
+              tune
+            </span>
+            <span className="hidden md:inline">Brief</span>
           </button>
 
           <button
@@ -204,6 +225,7 @@ export function WorkspacePage() {
       <ConnectGitHubModal />
       <ImportSheetModal />
       <GeminiKeyModal />
+      <ProductBriefModal />
     </div>
   );
 }
