@@ -58,6 +58,8 @@ export function LivePreviewPane() {
   const [copiedContract, setCopiedContract] = useState(false);
   const [copiedDossier, setCopiedDossier] = useState(false);
   const [refinePrompt, setRefinePrompt] = useState('');
+  const [swarmReplayActive, setSwarmReplayActive] = useState(false);
+  const [replayStep, setReplayStep] = useState(0);
   const logsEndRef = useRef<HTMLDivElement>(null);
 
   const designContract = useMemo(
@@ -112,6 +114,82 @@ export function LivePreviewPane() {
       logsEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
   }, [consoleLogs.length, isConsoleOpen]);
+
+  useEffect(() => {
+    if (!swarmReplayActive) return;
+    if (replayStep >= 4) {
+      setSwarmReplayActive(false);
+      setReplayStep(0);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setReplayStep((s) => s + 1);
+    }, 950);
+    return () => window.clearTimeout(timer);
+  }, [swarmReplayActive, replayStep]);
+
+  const startSwarmReplay = () => {
+    setPreviewMode('stitch');
+    setReplayStep(0);
+    setSwarmReplayActive(true);
+  };
+
+  const replayFrames = useMemo(() => {
+    const isMobileFrame = surfaceMode === 'mobile';
+    const primarySlug = workspaceRepos[0]?.slug.split('/').pop() || 'core';
+    return [
+      {
+        stageLabel: 'Scout · Mapping repo capabilities & routes',
+        box: isMobileFrame
+          ? { left: '26%', top: '12%', width: '48%', height: '22%', dims: '356 × 132' }
+          : { left: '6%', top: '10%', width: '88%', height: '26%', dims: '960 × 184' },
+        cursors: [
+          { name: 'Scout', color: '#06B6D4', x: '22%', y: '18%', note: `AST ${primarySlug}` },
+          { name: 'Architect', color: '#8B5CF6', x: '72%', y: '15%', note: 'Grid tokens' },
+          { name: 'Inventor', color: '#10B981', x: '45%', y: '68%', note: 'Copy queue' },
+          { name: 'Jerry', color: '#F59E0B', x: '80%', y: '74%', note: 'Standby' },
+        ],
+      },
+      {
+        stageLabel: 'Architect · Locking OpenDesign spacing & card grid',
+        box: isMobileFrame
+          ? { left: '26%', top: '34%', width: '48%', height: '32%', dims: '356 × 224' }
+          : { left: '6%', top: '36%', width: '88%', height: '30%', dims: '880 × 248' },
+        cursors: [
+          { name: 'Scout', color: '#06B6D4', x: '16%', y: '44%', note: `${workspaceRepos.length} stacks` },
+          { name: 'Architect', color: '#8B5CF6', x: '54%', y: '40%', note: '1px borders' },
+          { name: 'Inventor', color: '#10B981', x: '74%', y: '48%', note: `Wire ${surfaceMode}` },
+          { name: 'Jerry', color: '#F59E0B', x: '34%', y: '78%', note: 'Audit JSX' },
+        ],
+      },
+      {
+        stageLabel: 'Inventor · Wiring interactive handlers & live telemetry',
+        box: isMobileFrame
+          ? { left: '26%', top: '52%', width: '48%', height: '34%', dims: '356 × 260' }
+          : { left: '12%', top: '54%', width: '78%', height: '34%', dims: '820 × 220' },
+        cursors: [
+          { name: 'Scout', color: '#06B6D4', x: '24%', y: '62%', note: 'Routes bound' },
+          { name: 'Architect', color: '#8B5CF6', x: '66%', y: '30%', note: 'Contrast OK' },
+          { name: 'Inventor', color: '#10B981', x: '48%', y: '64%', note: 'JS events ✓' },
+          { name: 'Jerry', color: '#F59E0B', x: '78%', y: '70%', note: 'Retake pass' },
+        ],
+      },
+      {
+        stageLabel: 'Jerry · Retake pass complete — handing off live UI',
+        box: isMobileFrame
+          ? { left: '24%', top: '8%', width: '52%', height: '84%', dims: '356 × 560 ✓' }
+          : { left: '4%', top: '8%', width: '92%', height: '84%', dims: '100% × Auto ✓' },
+        cursors: [
+          { name: 'Scout', color: '#06B6D4', x: '14%', y: '20%', note: 'Synced ✓' },
+          { name: 'Architect', color: '#8B5CF6', x: '82%', y: '22%', note: 'Tokens ✓' },
+          { name: 'Inventor', color: '#10B981', x: '28%', y: '80%', note: 'Interactive ✓' },
+          { name: 'Jerry', color: '#F59E0B', x: '68%', y: '82%', note: '0 leaks ✓' },
+        ],
+      },
+    ];
+  }, [surfaceMode, workspaceRepos]);
+
+  const currentReplayFrame = replayFrames[Math.min(replayStep, replayFrames.length - 1)];
 
   const currentVersions = htmlVersions[surfaceMode] ?? [];
   const activeIdx = Math.min(
@@ -495,6 +573,28 @@ export function LivePreviewPane() {
             </div>
             <button
               type="button"
+              onClick={() => {
+                if (swarmReplayActive) {
+                  setSwarmReplayActive(false);
+                } else {
+                  startSwarmReplay();
+                }
+              }}
+              aria-pressed={swarmReplayActive}
+              title="Toggle multiplayer agent cursor rebuild replay over preview"
+              className={`ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10px] transition-colors ${
+                swarmReplayActive
+                  ? 'bg-secondary/20 border-secondary text-secondary'
+                  : 'bg-surface-elevated border-outline text-on-surface-muted hover:text-on-surface hover:border-secondary'
+              }`}
+            >
+              <span className="material-symbols-outlined text-[12px]" aria-hidden="true">
+                {swarmReplayActive ? 'stop_circle' : 'replay'}
+              </span>
+              <span>Swarm Replay</span>
+            </button>
+            <button
+              type="button"
               disabled={isSynthesizing}
               onClick={() => void inventProduct()}
               title="Re-synthesize product blueprint"
@@ -865,6 +965,90 @@ export function LivePreviewPane() {
               sandbox="allow-scripts allow-forms allow-modals"
               className="w-full h-full flex-1 border-0 bg-background min-h-[380px]"
             />
+
+            {/* Optional Swarm Build Replay Multiplayer Cursor Overlay */}
+            {swarmReplayActive && currentReplayFrame && (
+              <div
+                aria-label="Swarm Build Replay Overlay"
+                className="absolute inset-0 z-20 pointer-events-none overflow-hidden bg-background/15"
+              >
+                {/* Animated Section Blueprint Wireframe Box with W x H callout */}
+                <div
+                  className="absolute rounded-md border border-dashed border-secondary/80 bg-secondary/5 transition-all duration-700 ease-out"
+                  style={{
+                    left: currentReplayFrame.box.left,
+                    top: currentReplayFrame.box.top,
+                    width: currentReplayFrame.box.width,
+                    height: currentReplayFrame.box.height,
+                  }}
+                >
+                  <span className="absolute -top-5 left-1 px-1.5 py-0.5 rounded bg-surface/95 border border-secondary/50 font-mono text-[10px] text-secondary shadow">
+                    {currentReplayFrame.box.dims}
+                  </span>
+                </div>
+
+                {/* Animated Multiplayer Agent Cursors */}
+                {currentReplayFrame.cursors.map((cursor) => (
+                  <div
+                    key={cursor.name}
+                    className="absolute transition-all duration-700 ease-out flex items-start gap-1"
+                    style={{ left: cursor.x, top: cursor.y }}
+                  >
+                    <svg
+                      width="15"
+                      height="15"
+                      viewBox="0 0 18 18"
+                      fill="none"
+                      aria-hidden="true"
+                      className="drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)] shrink-0"
+                    >
+                      <path
+                        d="M2 2L15 7.5L9.2 9.8L7 15.5L2 2Z"
+                        fill={cursor.color}
+                        stroke="#09090B"
+                        strokeWidth="1.2"
+                      />
+                    </svg>
+                    <div
+                      className="mt-2 px-2 py-0.5 rounded-full border font-mono text-[10px] font-medium shadow-md whitespace-nowrap flex items-center gap-1"
+                      style={{
+                        backgroundColor: 'rgba(18, 18, 21, 0.92)',
+                        borderColor: cursor.color,
+                        color: '#FAFAFA',
+                      }}
+                    >
+                      <span style={{ color: cursor.color }}>{cursor.name}</span>
+                      <span className="text-[#A1A1AA]">· {cursor.note}</span>
+                    </div>
+                  </div>
+                ))}
+
+                {/* Floating Replay Controls */}
+                <div className="absolute bottom-3 left-1/2 -translate-x-1/2 pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface/95 backdrop-blur-md border border-outline-strong shadow-[0_10px_28px_rgba(0,0,0,0.65)]">
+                  <span className="w-2 h-2 rounded-full bg-secondary animate-pulse shrink-0" aria-hidden="true" />
+                  <span className="font-mono text-[11px] text-on-surface whitespace-nowrap">
+                    {Math.min(replayStep + 1, 4)}/4 · {currentReplayFrame.stageLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={startSwarmReplay}
+                    className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[10px] text-secondary hover:border-secondary"
+                  >
+                    Replay
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSwarmReplayActive(false);
+                      setReplayStep(0);
+                    }}
+                    className="px-2 py-0.5 rounded bg-primary text-on-primary font-mono text-[10px] hover:bg-on-primary-soft"
+                  >
+                    Skip to Live
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div

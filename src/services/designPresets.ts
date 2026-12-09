@@ -75,6 +75,84 @@ export const DESIGN_PRESETS: Record<DesignPresetId, DesignSystemPreset> = {
     promptDirectives:
       'Adapt contrast, card density, and accent hierarchy to match the stitched repositories while maintaining crisp 1px borders and clean visual separation.',
   },
+  framer: {
+    id: 'framer',
+    name: 'Framer Kinetic',
+    reference: 'Framer Interactive Motion',
+    aesthetic: 'Fluid spring-animated dark glass canvas (#060609) with luminous indigo-to-cyan surfaces, bento cards, and kinetic micro-interactions.',
+    themeMode: 'dark',
+    swatchColors: ['#060609', '#6366F1', '#22D3EE'],
+    paletteTokens: {
+      background: '#060609',
+      surface: '#111118',
+      surfaceMuted: '#0C0C12',
+      text: '#F8FAFC',
+      mutedText: '#94A3B8',
+      border: '#232334',
+      primary: '#6366F1',
+      secondary: '#22D3EE',
+    },
+    typographyHint: 'Inter tight display scale with spring-lifted bento cards and responsive breakpoint cues.',
+    typographyScale: {
+      display: 'Inter 44px/48px (-0.035em, 700)',
+      headline: 'Inter 20px/28px (-0.02em, 600)',
+      body: 'Inter 14px/22px (400)',
+      mono: 'JetBrains Mono 12px/16px (500)',
+    },
+    layoutRules: [
+      'Spring cubic-bezier(0.22,1,0.36,1) hover elevation and staggered entrance transitions',
+      'Asymmetric Bento layout blocks with translucent surface borders and radial ambient glow',
+      'Responsive Desktop / Tablet / Mobile breakpoint frames with crisp focus rings',
+    ],
+    surfaceContracts: {
+      landing: 'Kinetic hero with staggered reveal, asymmetric Bento showcase, interactive repo tabs & pricing',
+      dashboard: 'Glass sidebar workspace, animated KPI sparklines, spring-lifted module bento grid',
+      mobile: 'Smooth 356px kinetic mobile viewport with pill triggers and fluid tab panel switches',
+      onboarding: 'Animated 3-step workspace onboarding with role pills and live repo validation',
+      pricing: 'Interactive monthly/annual switcher with animated tier selection & pipeline estimator',
+    },
+    promptDirectives:
+      'Design like a flagship Framer site: deep midnight canvas (#060609), frosted #111118 bento cards, luminous #6366F1 -> #22D3EE accents, smooth cubic-bezier hover lift, and staggered entrance transitions.',
+  },
+  webflow: {
+    id: 'webflow',
+    name: 'Webflow Editorial',
+    reference: 'Webflow Structured SaaS Grid',
+    aesthetic: 'Structured 12-column editorial SaaS layout (#FAF9F6) with crisp hierarchy, hairline stone borders, and cobalt/emerald tokens.',
+    themeMode: 'light',
+    swatchColors: ['#FAF9F6', '#2563EB', '#059669'],
+    paletteTokens: {
+      background: '#FAF9F6',
+      surface: '#FFFFFF',
+      surfaceMuted: '#F3F4F6',
+      text: '#111827',
+      mutedText: '#4B5563',
+      border: '#E5E7EB',
+      primary: '#2563EB',
+      secondary: '#059669',
+    },
+    typographyHint: 'Structured editorial sans hierarchy paired with disciplined 12-column bento spacing and crisp mono metadata.',
+    typographyScale: {
+      display: 'Inter 42px/48px (-0.03em, 700)',
+      headline: 'Inter 20px/28px (-0.015em, 600)',
+      body: 'Inter 15px/24px (400)',
+      mono: 'JetBrains Mono 12px/16px (500)',
+    },
+    layoutRules: [
+      '12-column structured grid sections with clean editorial section dividers',
+      '16px/24px/32px spacing rhythm with high-contrast #111827 ink over #FAF9F6 paper ground',
+      'Modular Webflow-style feature blocks, comparison grids, and clear CTA hierarchy',
+    ],
+    surfaceContracts: {
+      landing: 'Editorial SaaS hero, structured 2-up/3-up bento blocks, filterable repo capabilities & billing matrix',
+      dashboard: 'Clean structured sidebar, crisp metric strip with sparklines, tabular API surface & runtime bridge',
+      mobile: 'High-legibility editorial mobile frame with structured cards and crisp 4-tab navigation',
+      onboarding: 'Structured 3-step SaaS account provisioning with clear field spacing & checklist',
+      pricing: 'Editorial SaaS pricing matrix with billing toggle and structured workflow seat estimator',
+    },
+    promptDirectives:
+      'Design like a polished Webflow SaaS launch site: structured 12-column editorial grid, #FAF9F6 ground with crisp white cards, #E5E7EB hairline borders, cobalt #2563EB primary CTAs, and emerald #059669 highlights.',
+  },
   obsidian: {
     id: 'obsidian',
     name: 'Obsidian DevTool',
@@ -247,8 +325,9 @@ export function buildDesignContract(
             .map((r) => `${r.slug} ${r.framework} ${r.architectureLayer} ${r.description}`)
             .join(' ')
             .toLowerCase();
+          if (/framer|motion|animate|ui|canvas|design|draw/.test(combined)) return 'framer';
+          if (/docs|notion|cms|blog|stripe|commerce|saas/.test(combined)) return 'webflow';
           if (/rust|go|telemetry|osint|security|mcp|cli/.test(combined)) return 'dark-ops';
-          if (/docs|notion|cms|blog|stripe|commerce/.test(combined)) return 'crisp-saas';
           return 'obsidian';
         })();
 

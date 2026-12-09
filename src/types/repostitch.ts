@@ -253,7 +253,14 @@ export interface ProductBlueprint {
   };
 }
 
-export type DesignPresetId = 'auto' | 'obsidian' | 'crisp-saas' | 'dark-ops' | 'tactile';
+export type DesignPresetId =
+  | 'auto'
+  | 'framer'
+  | 'webflow'
+  | 'obsidian'
+  | 'crisp-saas'
+  | 'dark-ops'
+  | 'tactile';
 
 export interface StitchHtmlVersion {
   id: string;

@@ -51,8 +51,9 @@ export function resolveEffectivePreset(
     .join(' ')
     .toLowerCase();
 
+  if (/framer|motion|animate|ui|canvas|design|draw/.test(combined)) return DESIGN_PRESETS.framer;
+  if (/docs|notion|cms|blog|stripe|commerce|saas/.test(combined)) return DESIGN_PRESETS.webflow;
   if (/rust|go|telemetry|osint|security|mcp|cli/.test(combined)) return DESIGN_PRESETS['dark-ops'];
-  if (/docs|notion|cms|blog|stripe|commerce/.test(combined)) return DESIGN_PRESETS['crisp-saas'];
   return DESIGN_PRESETS.obsidian;
 }
 
@@ -126,9 +127,13 @@ export function injectGuaranteedBaseStyles(
     border-radius: ${radiusBtn};
     padding: 7px 12px;
     cursor: pointer;
-    transition: border-color 150ms ease-out, opacity 150ms ease-out, background-color 150ms ease-out;
+    transition: border-color 180ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out, background-color 180ms ease-out, box-shadow 220ms ease-out;
   }
-  button:hover { border-color: var(--rs-primary); }
+  button:hover { border-color: var(--rs-primary); transform: translateY(-1px); }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+    outline: 2px solid var(--rs-primary);
+    outline-offset: 2px;
+  }
   input, textarea, select {
     font-family: inherit;
     font-size: 13px;
@@ -148,6 +153,31 @@ export function injectGuaranteedBaseStyles(
     background-color: var(--rs-surface);
     border: 1px solid var(--rs-border);
     border-radius: ${radiusCard};
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease-out, box-shadow 240ms ease-out;
+  }
+  article:hover, .card:hover {
+    border-color: color-mix(in srgb, var(--rs-primary) 45%, var(--rs-border));
+    transform: translateY(-2px);
+  }
+  @keyframes rsFadeSlideUp {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .hero, main > section, .dash-main > section, .phone-card {
+    animation: rsFadeSlideUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .bento-grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .bento-wide { grid-column: span 8; }
+  .bento-narrow { grid-column: span 4; }
+  @media (max-width: 760px) {
+    .bento-wide, .bento-narrow { grid-column: span 12; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
   }
   table { width: 100%; border-collapse: collapse; }
   th, td { padding: 8px 12px; border-bottom: 1px solid var(--rs-border); text-align: left; font-size: 13px; }
@@ -317,25 +347,49 @@ export function buildLocalStitchHtml(params: {
         <div id="waitlist-status" class="mono hidden" style="font-size:12px;color:var(--secondary)"></div>
       </section>
 
-      <section class="card" id="architecture-interactive">
-        <div class="section-head" style="margin-bottom:10px;">
-          <div>
-            <h2 style="font-size:15px;">Interactive Product Sandbox</h2>
-            <p style="font-size:12px;color:var(--muted);margin-top:2px;">Click any stitched repository layer to inspect live routes, schemas &amp; components</p>
+      <section class="bento-grid" id="architecture-interactive">
+        <div class="card bento-wide">
+          <div class="section-head" style="margin-bottom:10px;">
+            <div>
+              <h2 style="font-size:15px;">Interactive Product Sandbox</h2>
+              <p style="font-size:12px;color:var(--muted);margin-top:2px;">Click any stitched repository layer to inspect live routes, schemas &amp; components</p>
+            </div>
+            <span class="badge-tag mono" style="color:var(--secondary)">${repos.length} modules wired</span>
           </div>
-          <span class="badge-tag mono" style="color:var(--secondary)">${repos.length} modules wired</span>
+          <div id="landing-repo-tabs" class="toolbar-row" style="justify-content:flex-start;gap:6px;margin-bottom:12px;">
+            ${repoPayload
+              .map(
+                (r, idx) => `
+            <button type="button" data-landing-repo="${idx}" class="landing-repo-tab btn ${idx === 0 ? 'btn-primary' : 'btn-ghost'} mono" style="padding:5px 10px;font-size:11px;">
+              ${escapeHtml(r.slug)}
+            </button>`
+              )
+              .join('')}
+          </div>
+          <div id="landing-repo-detail" class="console-box mono" style="max-height:none;"></div>
         </div>
-        <div id="landing-repo-tabs" class="toolbar-row" style="justify-content:flex-start;gap:6px;margin-bottom:12px;">
-          ${repoPayload
-            .map(
-              (r, idx) => `
-          <button type="button" data-landing-repo="${idx}" class="landing-repo-tab btn ${idx === 0 ? 'btn-primary' : 'btn-ghost'} mono" style="padding:5px 10px;font-size:11px;">
-            ${escapeHtml(r.slug)}
-          </button>`
-            )
-            .join('')}
-        </div>
-        <div id="landing-repo-detail" class="console-box mono" style="max-height:none;"></div>
+
+        <aside class="card bento-narrow" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+          <div>
+            <span class="badge-tag mono" style="color:var(--primary)">Design System Contract</span>
+            <h3 style="margin:10px 0 6px;font-size:14px;">${escapeHtml(preset.name)}</h3>
+            <p style="font-size:12px;line-height:1.5;color:var(--muted)">${escapeHtml(preset.reference)} · ${escapeHtml(preset.typographyHint)}</p>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <div class="stack-item mono" style="font-size:11px;display:flex;justify-content:space-between;">
+              <span style="color:var(--muted)">Motion</span>
+              <span style="color:var(--secondary)">Spring · Staggered</span>
+            </div>
+            <div class="stack-item mono" style="font-size:11px;display:flex;justify-content:space-between;">
+              <span style="color:var(--muted)">Grid</span>
+              <span style="color:var(--text)">12-Col Bento</span>
+            </div>
+            <div class="stack-item mono" style="font-size:11px;display:flex;justify-content:space-between;">
+              <span style="color:var(--muted)">Routes</span>
+              <span style="color:var(--primary)">${allRoutes.length || 3} live</span>
+            </div>
+          </div>
+        </aside>
       </section>
 
       <section id="capabilities-section">
@@ -849,7 +903,13 @@ export function buildLocalStitchHtml(params: {
     .card {
       background: var(--surface); border: 1px solid var(--border);
       border-radius: var(--r-card); padding: 16px;
+      transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease-out;
     }
+    .card:hover { transform: translateY(-2px); }
+    .bento-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 14px; }
+    .bento-wide { grid-column: span 8; }
+    .bento-narrow { grid-column: span 4; }
+    @media (max-width: 760px) { .bento-wide, .bento-narrow { grid-column: span 12; } }
 
     /* Landing Surface */
     .landing-main { max-width: 980px; width: 100%; margin: 0 auto; padding: 24px 18px 40px; display: flex; flex-direction: column; gap: 24px; }
@@ -1444,7 +1504,7 @@ Theme Directives: ${preset.promptDirectives}
 CRITICAL Self-Containment & Styling Requirements:
 1. Output ONLY raw valid HTML starting with <!DOCTYPE html> and ending with </html> (NO markdown fences, NO commentary).
 2. ZERO EXTERNAL CDN DEPENDENCIES: Do NOT rely on cdn.tailwindcss.com, unpkg.com, Bootstrap, or external CSS/JS CDNs for layout, styling, or icons—they may be blocked by strict iframe/COEP policies.
-3. Write COMPLETE, modern, responsive inline <style> CSS using CSS Custom Properties (:root tokens), CSS Grid, Flexbox, crisp 1px borders, glassmorphism/card elevation, typography scale (system-ui + monospace), pill badges, styled inputs/buttons, and hover/focus states.
+3. Write COMPLETE, modern, responsive inline <style> CSS using CSS Custom Properties (:root tokens), Framer-inspired smooth motion keyframes & spring hover transitions (cubic-bezier(0.22, 1, 0.36, 1)), Webflow-inspired 12-column Bento grid sections, crisp 1px borders, glassmorphism/card elevation, typography scale (system-ui + monospace), pill badges, styled inputs/buttons, and focus-visible rings.
 4. Use crisp inline <svg> icons (and inline SVG charts/diagrams where helpful) — never external icon fonts or scripts.
 5. Make the UI genuinely interactive with Vanilla JavaScript inside a <script> tag: working tab switches, live search/filters, clickable action buttons that update DOM state realistically, interactive forms/drawers, and realistic domain-specific data derived from every stitched repo (ZERO "Lorem ipsum" or empty placeholders).`;
 

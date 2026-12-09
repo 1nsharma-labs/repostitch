@@ -118,7 +118,15 @@ interface StitchState {
   setLandingRepos: (repos: string[]) => void;
   addLandingRepo: (input: string) => void;
   removeLandingRepo: (slug: string) => void;
-  launchWorkspaceWithRepos: (slugs: string[], webUrls?: ExternalContextUrl[]) => Promise<void>;
+  launchWorkspaceWithRepos: (
+    slugs: string[],
+    webUrls?: ExternalContextUrl[],
+    options?: {
+      prompt?: string;
+      presetId?: DesignPresetId;
+      autoBuild?: boolean;
+    }
+  ) => Promise<void>;
   addRepoToCanvas: (input: string) => Promise<void>;
   removeRepoFromCanvas: (repoId: string) => void;
   clearCanvasRepos: () => void;
@@ -436,7 +444,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       landingRepos: state.landingRepos.filter((item) => item !== slug),
     })),
 
-  launchWorkspaceWithRepos: async (slugs, webUrls = []) => {
+  launchWorkspaceWithRepos: async (slugs, webUrls = [], options) => {
     const cleanSlugs =
       slugs.length > 0 ? slugs : ['shadcn/ui', 'vercel/ai-chatbot', 'tldraw/tldraw'];
     const initialRepos: RepoItem[] = cleanSlugs.map((slug, idx) => {
@@ -456,6 +464,21 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     }));
 
     set((state) => {
+      const chosenPreset = options?.presetId ?? state.designPresetId;
+      const baseBrief = buildProposedBrief(initialRepos, chosenPreset, {
+        provider: state.llmProvider,
+        geminiApiKey: state.geminiApiKey,
+        openRouterApiKey: state.openRouterApiKey,
+        openRouterModel: state.openRouterModel,
+      });
+      const nextBrief: ProductScreenBrief = options?.prompt?.trim()
+        ? {
+            ...baseBrief,
+            productGoalPreset: 'custom',
+            productGoal: options.prompt.trim(),
+          }
+        : baseBrief;
+
       const nextBlueprint: ProductBlueprint = {
         ...buildLocalBlueprint(
           state.projectTitle,
@@ -466,17 +489,12 @@ export const useStitchStore = create<StitchState>((set, get) => ({
             readmeExcerpt: '',
             selectedComponents: r.components.filter((c) => c.selected).map((c) => c.name),
             framework: r.framework,
-          }))
+          })),
+          nextBrief
         ),
         fourZoneArchitecture: buildFourZoneArchitecture(initialRepos, webUrls),
         combinedDossierSummary: buildCombinedArchitectureDossierSummary(initialRepos, webUrls),
       };
-      const nextBrief = buildProposedBrief(initialRepos, state.designPresetId, {
-        provider: state.llmProvider,
-        geminiApiKey: state.geminiApiKey,
-        openRouterApiKey: state.openRouterApiKey,
-        openRouterModel: state.openRouterModel,
-      });
       return {
         workspaceRepos: initialRepos,
         libraryRepos: [
@@ -488,16 +506,17 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         inspectedRepoId: null,
         isExportModalOpen: false,
         externalContextUrls: webUrls,
+        designPresetId: chosenPreset,
         productBrief: nextBrief,
         productBlueprint: nextBlueprint,
-        htmlVersions: buildInitialHtmlVersions(nextBlueprint, initialRepos, state.designPresetId),
+        htmlVersions: buildInitialHtmlVersions(nextBlueprint, initialRepos, chosenPreset),
         activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0, onboarding: 0, pricing: 0 },
         consoleLogs: [
           {
             id: `launch-${Date.now()}`,
             timestamp: nowTime(),
             type: 'success',
-            message: `✓ Linked ${initialRepos.map((r) => r.slug).join(', ')}`,
+            message: `✓ Linked ${initialRepos.map((r) => r.slug).join(', ')} (${chosenPreset} aesthetic)`,
           },
           {
             id: `launch-ready-${Date.now()}`,
@@ -569,6 +588,11 @@ export const useStitchStore = create<StitchState>((set, get) => ({
         }
       })
     );
+
+    if (options?.autoBuild) {
+      await get().inventProduct();
+      await get().generateDesign();
+    }
   },
 
   addRepoToCanvas: async (input) => {
