@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type {
   ConsoleLogEntry,
+  DesignPresetId,
   GitHubUser,
   PreviewDevice,
   PreviewMode,
@@ -8,6 +9,7 @@ import type {
   RepoAccent,
   RepoItem,
   RepoLibraryTab,
+  StitchHtmlVersion,
   SurfaceMode,
   ViewMode,
   WebContainerPhase,
@@ -32,6 +34,11 @@ import {
   setStoredGeminiKey,
   synthesizeProductBlueprint,
 } from '../services/productSynthesizer';
+import {
+  buildLocalStitchHtml,
+  generateStitchHtml,
+  refineStitchHtml,
+} from '../services/generativeUiEngine';
 
 export interface CanvasConnection {
   id: string;
@@ -60,6 +67,10 @@ interface StitchState {
   previewMode: PreviewMode;
   surfaceMode: SurfaceMode;
   previewDevice: PreviewDevice;
+  designPresetId: DesignPresetId;
+  htmlVersions: Record<SurfaceMode, StitchHtmlVersion[]>;
+  activeHtmlVersionIndex: Record<SurfaceMode, number>;
+  isGeneratingDesign: boolean;
   productBlueprint: ProductBlueprint;
   isSynthesizing: boolean;
   repoLibraryTab: RepoLibraryTab;
@@ -99,6 +110,10 @@ interface StitchState {
   runStitch: () => void;
   autoStitch: () => Promise<void>;
   inventProduct: () => Promise<void>;
+  generateDesign: (surfaceOverride?: SurfaceMode) => Promise<void>;
+  refineDesign: (instruction: string) => Promise<void>;
+  setDesignPreset: (presetId: DesignPresetId) => Promise<void>;
+  selectHtmlVersion: (index: number) => void;
   importReposFromSheet: (slugs: string[]) => Promise<void>;
   openInspector: (repoId: string) => void;
   closeInspector: () => void;
@@ -166,6 +181,61 @@ function nowTime(): string {
   return d.toTimeString().slice(0, 8);
 }
 
+const INITIAL_BLUEPRINT = buildLocalBlueprint(
+  'My AI Workspace Stitch',
+  DEFAULT_WORKSPACE_REPOS.map((r) => ({
+    slug: r.slug,
+    description: r.description,
+    topics: r.topics ?? [],
+    readmeExcerpt: '',
+    selectedComponents: r.components.filter((c) => c.selected).map((c) => c.name),
+    framework: r.framework,
+  }))
+);
+
+function buildInitialHtmlVersions(
+  blueprint: ProductBlueprint,
+  repos: RepoItem[],
+  presetId: DesignPresetId
+): Record<SurfaceMode, StitchHtmlVersion[]> {
+  const ts = nowTime();
+  return {
+    landing: [
+      {
+        id: `v1-landing-${Date.now()}`,
+        versionLabel: 'v1',
+        html: buildLocalStitchHtml({ blueprint, repos, surface: 'landing', presetId }),
+        prompt: 'Initial synthesized landing page',
+        presetId,
+        source: 'local',
+        timestamp: ts,
+      },
+    ],
+    dashboard: [
+      {
+        id: `v1-dashboard-${Date.now()}`,
+        versionLabel: 'v1',
+        html: buildLocalStitchHtml({ blueprint, repos, surface: 'dashboard', presetId }),
+        prompt: 'Initial synthesized dashboard',
+        presetId,
+        source: 'local',
+        timestamp: ts,
+      },
+    ],
+    mobile: [
+      {
+        id: `v1-mobile-${Date.now()}`,
+        versionLabel: 'v1',
+        html: buildLocalStitchHtml({ blueprint, repos, surface: 'mobile', presetId }),
+        prompt: 'Initial synthesized mobile app',
+        presetId,
+        source: 'local',
+        timestamp: ts,
+      },
+    ],
+  };
+}
+
 let sessionHydrated = false;
 
 export const useStitchStore = create<StitchState>((set, get) => ({
@@ -190,20 +260,14 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   githubUser: null,
   geminiApiKey: getStoredGeminiKey(),
   viewMode: 'split',
-  previewMode: 'mock',
+  previewMode: 'stitch',
   surfaceMode: 'dashboard',
   previewDevice: 'desktop',
-  productBlueprint: buildLocalBlueprint(
-    'My AI Workspace Stitch',
-    DEFAULT_WORKSPACE_REPOS.map((r) => ({
-      slug: r.slug,
-      description: r.description,
-      topics: r.topics ?? [],
-      readmeExcerpt: '',
-      selectedComponents: r.components.filter((c) => c.selected).map((c) => c.name),
-      framework: r.framework,
-    }))
-  ),
+  designPresetId: 'auto',
+  htmlVersions: buildInitialHtmlVersions(INITIAL_BLUEPRINT, DEFAULT_WORKSPACE_REPOS, 'auto'),
+  activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0 },
+  isGeneratingDesign: false,
+  productBlueprint: INITIAL_BLUEPRINT,
   isSynthesizing: false,
   repoLibraryTab: 'public',
   repoSearchQuery: '',
@@ -274,17 +338,8 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       accent: repo.accent,
     }));
 
-    set((state) => ({
-      workspaceRepos: initialRepos,
-      libraryRepos: [
-        ...initialRepos,
-        ...state.libraryRepos.filter((r) => !initialRepos.some((ir) => ir.id === r.id)),
-      ],
-      connections,
-      nodePositions: computeDefaultPositions(initialRepos),
-      inspectedRepoId: null,
-      isExportModalOpen: false,
-      productBlueprint: buildLocalBlueprint(
+    set((state) => {
+      const nextBlueprint = buildLocalBlueprint(
         state.projectTitle,
         initialRepos.map((r) => ({
           slug: r.slug,
@@ -294,22 +349,36 @@ export const useStitchStore = create<StitchState>((set, get) => ({
           selectedComponents: r.components.filter((c) => c.selected).map((c) => c.name),
           framework: r.framework,
         }))
-      ),
-      consoleLogs: [
-        {
-          id: `launch-${Date.now()}`,
-          timestamp: nowTime(),
-          type: 'success',
-          message: `✓ Linked ${initialRepos.map((r) => r.slug).join(', ')}`,
-        },
-        {
-          id: `launch-ready-${Date.now()}`,
-          timestamp: nowTime(),
-          type: 'info',
-          message: '[webcontainer] Instant Mock Preview active — click Run Stitch for live Vite build',
-        },
-      ],
-    }));
+      );
+      return {
+        workspaceRepos: initialRepos,
+        libraryRepos: [
+          ...initialRepos,
+          ...state.libraryRepos.filter((r) => !initialRepos.some((ir) => ir.id === r.id)),
+        ],
+        connections,
+        nodePositions: computeDefaultPositions(initialRepos),
+        inspectedRepoId: null,
+        isExportModalOpen: false,
+        productBlueprint: nextBlueprint,
+        htmlVersions: buildInitialHtmlVersions(nextBlueprint, initialRepos, state.designPresetId),
+        activeHtmlVersionIndex: { landing: 0, dashboard: 0, mobile: 0 },
+        consoleLogs: [
+          {
+            id: `launch-${Date.now()}`,
+            timestamp: nowTime(),
+            type: 'success',
+            message: `✓ Linked ${initialRepos.map((r) => r.slug).join(', ')}`,
+          },
+          {
+            id: `launch-ready-${Date.now()}`,
+            timestamp: nowTime(),
+            type: 'info',
+            message: '[stitch-ui] AI Stitch Design ready — click Auto-Stitch UI or Run Stitch',
+          },
+        ],
+      };
+    });
 
     const token = get().githubToken;
     const toFetch = initialRepos.filter((r) => r.fetchStatus === 'loading');
@@ -775,6 +844,151 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     }
   },
 
+  generateDesign: async (surfaceOverride) => {
+    const state = get();
+    const targetSurface = surfaceOverride ?? state.surfaceMode;
+    const connectedIds = new Set(state.connections.map((c) => c.source));
+    const connectedRepos = state.workspaceRepos.filter((r) => connectedIds.has(r.id));
+    const targetRepos = connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
+
+    set({ isGeneratingDesign: true, previewMode: 'stitch' });
+    get().appendLog(
+      'info',
+      `[stitch-ui] Generating bespoke ${targetSurface} UI (${state.designPresetId} preset · ${state.geminiApiKey ? 'Gemini 2.5 Flash' : 'local generator'})...`
+    );
+
+    try {
+      const result = await generateStitchHtml({
+        blueprint: state.productBlueprint,
+        repos: targetRepos,
+        surface: targetSurface,
+        presetId: state.designPresetId,
+        geminiApiKey: state.geminiApiKey,
+      });
+
+      set((prev) => {
+        const list = prev.htmlVersions[targetSurface] ?? [];
+        const nextVersionNum = list.length + 1;
+        const newEntry: StitchHtmlVersion = {
+          id: `v${nextVersionNum}-${targetSurface}-${Date.now()}`,
+          versionLabel: `v${nextVersionNum}`,
+          html: result.html,
+          prompt: `Generated ${targetSurface} (${prev.designPresetId})`,
+          presetId: prev.designPresetId,
+          source: result.source,
+          timestamp: nowTime(),
+        };
+        const updatedList = [...list, newEntry];
+        return {
+          isGeneratingDesign: false,
+          htmlVersions: {
+            ...prev.htmlVersions,
+            [targetSurface]: updatedList,
+          },
+          activeHtmlVersionIndex: {
+            ...prev.activeHtmlVersionIndex,
+            [targetSurface]: updatedList.length - 1,
+          },
+        };
+      });
+
+      get().appendLog(
+        'success',
+        `✓ Rendered ${targetSurface} design (${result.source === 'gemini' ? 'Gemini 2.5 Flash' : 'Local Engine'})`
+      );
+    } catch (err) {
+      set({ isGeneratingDesign: false });
+      const msg = err instanceof Error ? err.message : 'Design generation failed';
+      get().appendLog('warning', `! ${msg}`);
+    }
+  },
+
+  refineDesign: async (instruction) => {
+    const trimmed = instruction.trim();
+    if (!trimmed) return;
+    const state = get();
+    const surface = state.surfaceMode;
+    const versions = state.htmlVersions[surface] ?? [];
+    const activeIdx = state.activeHtmlVersionIndex[surface] ?? versions.length - 1;
+    const currentHtml =
+      versions[activeIdx]?.html ??
+      buildLocalStitchHtml({
+        blueprint: state.productBlueprint,
+        repos: state.workspaceRepos,
+        surface,
+        presetId: state.designPresetId,
+      });
+
+    const connectedIds = new Set(state.connections.map((c) => c.source));
+    const connectedRepos = state.workspaceRepos.filter((r) => connectedIds.has(r.id));
+    const targetRepos = connectedRepos.length > 0 ? connectedRepos : state.workspaceRepos;
+
+    set({ isGeneratingDesign: true, previewMode: 'stitch' });
+    get().appendLog('info', `[refine] Applying "${trimmed}" to ${surface} UI...`);
+
+    try {
+      const result = await refineStitchHtml({
+        currentHtml,
+        instruction: trimmed,
+        surface,
+        presetId: state.designPresetId,
+        blueprint: state.productBlueprint,
+        repos: targetRepos,
+        geminiApiKey: state.geminiApiKey,
+      });
+
+      set((prev) => {
+        const list = prev.htmlVersions[surface] ?? [];
+        const nextVersionNum = list.length + 1;
+        const newEntry: StitchHtmlVersion = {
+          id: `v${nextVersionNum}-${surface}-${Date.now()}`,
+          versionLabel: `v${nextVersionNum}`,
+          html: result.html,
+          prompt: trimmed,
+          presetId: prev.designPresetId,
+          source: result.source,
+          timestamp: nowTime(),
+        };
+        const updatedList = [...list, newEntry];
+        return {
+          isGeneratingDesign: false,
+          htmlVersions: {
+            ...prev.htmlVersions,
+            [surface]: updatedList,
+          },
+          activeHtmlVersionIndex: {
+            ...prev.activeHtmlVersionIndex,
+            [surface]: updatedList.length - 1,
+          },
+        };
+      });
+
+      get().appendLog('success', `✓ Refined ${surface} UI → saved new version`);
+    } catch (err) {
+      set({ isGeneratingDesign: false });
+      const msg = err instanceof Error ? err.message : 'Refinement failed';
+      get().appendLog('warning', `! ${msg}`);
+    }
+  },
+
+  setDesignPreset: async (presetId) => {
+    set({ designPresetId: presetId });
+    await get().generateDesign();
+  },
+
+  selectHtmlVersion: (index) =>
+    set((state) => {
+      const surface = state.surfaceMode;
+      const list = state.htmlVersions[surface] ?? [];
+      if (index < 0 || index >= list.length) return state;
+      return {
+        activeHtmlVersionIndex: {
+          ...state.activeHtmlVersionIndex,
+          [surface]: index,
+        },
+      };
+    }),
+
   autoStitch: async () => {
     const repos = get().workspaceRepos;
     set((state) => ({
@@ -792,7 +1006,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       })),
     }));
     await get().inventProduct();
-    get().runStitch();
+    await get().generateDesign();
   },
 
   importReposFromSheet: async (slugs) => {
@@ -876,7 +1090,41 @@ export const useStitchStore = create<StitchState>((set, get) => ({
 
   setViewMode: (viewMode) => set({ viewMode }),
   setPreviewMode: (previewMode) => set({ previewMode }),
-  setSurfaceMode: (surfaceMode) => set({ surfaceMode }),
+  setSurfaceMode: (surfaceMode) => {
+    const state = get();
+    const existing = state.htmlVersions[surfaceMode] ?? [];
+    if (existing.length === 0) {
+      const generated = buildLocalStitchHtml({
+        blueprint: state.productBlueprint,
+        repos: state.workspaceRepos,
+        surface: surfaceMode,
+        presetId: state.designPresetId,
+      });
+      set((prev) => ({
+        surfaceMode,
+        htmlVersions: {
+          ...prev.htmlVersions,
+          [surfaceMode]: [
+            {
+              id: `v1-${surfaceMode}-${Date.now()}`,
+              versionLabel: 'v1',
+              html: generated,
+              prompt: `Initial ${surfaceMode}`,
+              presetId: prev.designPresetId,
+              source: 'local',
+              timestamp: nowTime(),
+            },
+          ],
+        },
+        activeHtmlVersionIndex: {
+          ...prev.activeHtmlVersionIndex,
+          [surfaceMode]: 0,
+        },
+      }));
+    } else {
+      set({ surfaceMode });
+    }
+  },
   setPreviewDevice: (previewDevice) => set({ previewDevice }),
   setRepoLibraryTab: (repoLibraryTab) => set({ repoLibraryTab }),
   setRepoSearchQuery: (repoSearchQuery) => set({ repoSearchQuery }),

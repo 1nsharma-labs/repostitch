@@ -150,12 +150,14 @@ export function InspectorModal() {
               />
             </div>
 
-            {/* Category 1: UI Components */}
+            {/* Category 1: Detected Polyglot Modules */}
             <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between">
-                <h2 className="font-label text-label-md text-on-surface-muted">UI Components</h2>
-                <span className="font-mono text-mono-sm text-on-surface-muted">
-                  src/components
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-label text-label-md text-on-surface-muted">
+                  Detected Modules ({repo.framework} · {repo.architectureLayer})
+                </h2>
+                <span className="font-mono text-mono-sm text-secondary truncate">
+                  {repo.detectedStacks.slice(0, 3).join(', ') || 'Polyglot'}
                 </span>
               </div>
 
@@ -200,7 +202,9 @@ export function InspectorModal() {
                           isPreviewing ? 'text-on-primary-soft' : 'text-on-surface-muted'
                         }`}
                       >
-                        {isPreviewing ? 'Previewing' : `${comp.sizeKb}kb`}
+                        {isPreviewing
+                          ? 'Previewing'
+                          : `${comp.category.toUpperCase()} · ${comp.sizeKb}kb`}
                       </span>
                     </div>
                   );

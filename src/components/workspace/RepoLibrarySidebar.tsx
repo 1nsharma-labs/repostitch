@@ -91,9 +91,10 @@ export function RepoLibrarySidebar() {
   ];
 
   const getFrameworkColor = (fw: RepoItem['framework']) => {
-    if (fw === 'React') return 'text-secondary';
-    if (fw === 'Next.js') return 'text-on-primary-soft';
-    if (fw === 'Vue') return 'text-success';
+    if (fw === 'React' || fw === 'Svelte') return 'text-secondary';
+    if (fw === 'Next.js' || fw === 'Astro') return 'text-on-primary-soft';
+    if (fw === 'Vue' || fw === 'Python') return 'text-success';
+    if (fw === 'Rust' || fw === 'Go' || fw === 'MCP') return 'text-warning';
     return 'text-on-surface-muted';
   };
 
@@ -206,16 +207,19 @@ export function RepoLibrarySidebar() {
                       {repo.slug}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
                       ★ {repo.starsFormatted}
                     </span>
                     <span
-                      className={`px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-outline font-mono text-mono-sm ${getFrameworkColor(
+                      className={`px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-outline font-mono text-[11px] ${getFrameworkColor(
                         repo.framework
                       )}`}
                     >
                       {repo.framework}
+                    </span>
+                    <span className="font-mono text-[10px] text-on-surface-muted truncate">
+                      {repo.architectureLayer}
                     </span>
                   </div>
                 </div>

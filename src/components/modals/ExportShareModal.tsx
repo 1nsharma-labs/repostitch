@@ -11,6 +11,9 @@ export function ExportShareModal() {
     workspaceRepos,
     projectTitle,
     productBlueprint,
+    surfaceMode,
+    htmlVersions,
+    activeHtmlVersionIndex,
     allowRemix,
     setAllowRemix,
     appendLog,
@@ -99,6 +102,13 @@ export function ExportShareModal() {
       "import React from 'react';\nimport { createRoot } from 'react-dom/client';\nimport App from './App';\nimport './index.css';\ncreateRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);\n"
     );
     zip.file('src/App.tsx', appSource);
+
+    const activeSurfaceVersions = htmlVersions[surfaceMode] ?? [];
+    const activeSurfaceIdx = activeHtmlVersionIndex[surfaceMode] ?? 0;
+    const activeStitchHtml = activeSurfaceVersions[activeSurfaceIdx]?.html;
+    if (activeStitchHtml) {
+      zip.file('stitched-design.html', activeStitchHtml);
+    }
 
     const blob = await zip.generateAsync({ type: 'blob' });
     const url = URL.createObjectURL(blob);

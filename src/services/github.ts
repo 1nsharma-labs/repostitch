@@ -2,9 +2,9 @@ import type {
   FrameworkType,
   GitHubUser,
   RepoAccent,
-  RepoComponent,
   RepoItem,
 } from '../types/repostitch';
+import { analyzeRepoStack } from './stackAnalyzer';
 
 export const GITHUB_TOKEN_STORAGE_KEY = 'repostitch_github_token';
 
@@ -112,6 +112,10 @@ function inferFramework(repoName: string, language: string | null, treePaths: st
   const joined = `${repoName} ${treePaths.slice(0, 40).join(' ')}`.toLowerCase();
   if (joined.includes('next.config') || repoName.includes('ai-chatbot')) return 'Next.js';
   if (language === 'Vue' || repoName.includes('vue')) return 'Vue';
+  if (language === 'Svelte' || joined.includes('.svelte')) return 'Svelte';
+  if (language === 'Python') return 'Python';
+  if (language === 'Rust') return 'Rust';
+  if (language === 'Go') return 'Go';
   if (treePaths.some((p) => p.endsWith('.tsx') || p.endsWith('.jsx'))) return 'React';
   return 'TypeScript';
 }
@@ -148,31 +152,6 @@ interface GitHubUserApiResponse {
   login: string;
   name: string | null;
   avatar_url: string;
-}
-
-function buildComponentsFromPaths(
-  paths: { path: string; size?: number }[],
-  repoSlug: string
-): RepoComponent[] {
-  const sliced = paths.slice(0, 8);
-  return sliced.map((entry, idx) => {
-    const cleanName = toHumanComponentName(entry.path);
-    const sizeKb = Math.max(2, Math.round((entry.size ?? 4096) / 1024));
-    return {
-      id: `${repoSlug}::${entry.path}`,
-      name: cleanName,
-      filePath: entry.path,
-      sizeKb,
-      selected: idx < 3,
-      category: 'ui',
-      badgeText: idx === 0 ? 'Previewing' : `${sizeKb}kb`,
-      propsContract: {
-        component: cleanName.replace(/\s+/g, ''),
-        source: entry.path,
-        onActionClick: `${repoSlug}#syncCanvas`,
-      },
-    };
-  });
 }
 
 export async function validateGitHubToken(token: string): Promise<GitHubUser> {
@@ -231,6 +210,11 @@ export async function fetchUserPrivateRepos(token?: string | null): Promise<Repo
       selectedBranch: item.default_branch || 'main',
       versionLabel: item.default_branch || 'main',
       framework: inferFramework(repo, item.language, []),
+      architectureLayer:
+        item.language === 'Python' || item.language === 'Go' || item.language === 'Rust'
+          ? 'API & Routing'
+          : 'UI / Edge',
+      detectedStacks: item.language ? [item.language] : ['TypeScript'],
       accent,
       isPublic: !item.private,
       description: item.description || 'Private GitHub repository.',
@@ -325,26 +309,47 @@ export async function fetchGitHubRepo(
   }
 
   const blobs = treeItems.filter((item) => item.type === 'blob');
-  const allPaths = blobs.map((b) => b.path);
 
-  const srcComponentFiles = blobs.filter((b) =>
-    /(^|\/)src\/components\/.*\.(tsx|jsx)$/i.test(b.path)
-  );
+  // Locate manifest files & README for deep polyglot stack analysis
+  const findExactBlob = (candidates: string[]) =>
+    blobs.find((b) => candidates.includes(b.path.toLowerCase()))?.path;
 
-  const anyComponentFiles =
-    srcComponentFiles.length > 0
-      ? srcComponentFiles
-      : blobs.filter((b) => /(^|\/)components\/.*\.(tsx|jsx)$/i.test(b.path));
+  const pkgPath = findExactBlob(['package.json']);
+  const pyprojectPath = findExactBlob(['pyproject.toml']);
+  const cargoPath = findExactBlob(['cargo.toml']);
+  const goModPath = findExactBlob(['go.mod']);
+  const readmePath = findExactBlob(['readme.md', 'readme.mdx', 'readme.txt']);
 
-  const fallbackTsxFiles =
-    anyComponentFiles.length > 0
-      ? anyComponentFiles
-      : blobs.filter(
-          (b) => /\.(tsx|jsx)$/i.test(b.path) && !b.path.includes('.test.') && !b.path.includes('.spec.')
-        );
+  const fetchOptionalText = async (filePath?: string): Promise<string> => {
+    if (!filePath) return '';
+    try {
+      const txt = await fetchRepoComponentSource(owner, repo, targetBranch, filePath, options?.token);
+      return txt.slice(0, 2500);
+    } catch {
+      return '';
+    }
+  };
 
-  const detectedComponents =
-    fallbackTsxFiles.length > 0 ? buildComponentsFromPaths(fallbackTsxFiles, displaySlug) : [];
+  const [packageJsonText, pyprojectText, cargoTomlText, goModText, readmeText] = await Promise.all([
+    fetchOptionalText(pkgPath),
+    fetchOptionalText(pyprojectPath),
+    fetchOptionalText(cargoPath),
+    fetchOptionalText(goModPath),
+    fetchOptionalText(readmePath),
+  ]);
+
+  const analysis = analyzeRepoStack({
+    repoName: repo,
+    repoSlug: displaySlug,
+    language: repoJson.language,
+    description: repoJson.description || '',
+    blobs,
+    packageJsonText,
+    pyprojectText,
+    cargoTomlText,
+    goModText,
+    readmeText,
+  });
 
   const accent: RepoAccent = options?.accent ?? options?.existing?.accent ?? 'primary';
 
@@ -360,17 +365,20 @@ export async function fetchGitHubRepo(
     branches,
     selectedBranch: targetBranch,
     versionLabel: targetBranch,
-    framework: inferFramework(repo, repoJson.language, allPaths),
+    framework: analysis.framework,
+    architectureLayer: analysis.architectureLayer,
+    detectedStacks: analysis.detectedStacks,
+    readmeSummary: analysis.readmeSummary,
     accent,
     isPublic: !repoJson.private,
     description: repoJson.description || 'Open-source repository linked into RepoStitch canvas.',
     topics: Array.isArray(repoJson.topics) ? repoJson.topics : [],
-    components: detectedComponents,
+    components: analysis.modules,
     mockDataMode: options?.existing?.mockDataMode ?? true,
     inheritTailwindTokens: options?.existing?.inheritTailwindTokens ?? true,
     overrideDarkTheme: options?.existing?.overrideDarkTheme ?? false,
     fetchStatus: 'live',
-    statusNotice: detectedComponents.length === 0 ? 'No UI components found' : undefined,
+    statusNotice: analysis.modules.length === 0 ? 'No selectable modules found' : undefined,
     isRateLimited: false,
     fileTreeCount: blobs.length,
   };
@@ -472,6 +480,8 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     selectedBranch: 'main',
     versionLabel: 'v2.3',
     framework: 'React',
+    architectureLayer: 'UI / Edge',
+    detectedStacks: ['React', 'Tailwind CSS'],
     accent: 'primary',
     isPublic: true,
     description: 'Exports Command, Sidebar, and Dialog primitives.',
@@ -536,6 +546,8 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     selectedBranch: 'main',
     versionLabel: 'main',
     framework: 'Next.js',
+    architectureLayer: 'AI Agents',
+    detectedStacks: ['Next.js', 'React', 'Tailwind CSS'],
     accent: 'secondary',
     isPublic: true,
     description: 'Full-featured, hackable Next.js AI chatbot built by Vercel.',
@@ -613,6 +625,8 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     selectedBranch: 'main',
     versionLabel: 'v3.5',
     framework: 'React',
+    architectureLayer: 'UI / Edge',
+    detectedStacks: ['React', 'TypeScript'],
     accent: 'primary',
     isPublic: true,
     description: 'Whiteboard SDK for infinite canvas diagrams in React.',
@@ -663,6 +677,8 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     selectedBranch: 'main',
     versionLabel: 'v3.5',
     framework: 'Vue',
+    architectureLayer: 'UI / Edge',
+    detectedStacks: ['Vue', 'TypeScript'],
     accent: 'secondary',
     isPublic: true,
     description: 'Progressive JavaScript framework core runtime and compiler.',
@@ -699,6 +715,8 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     selectedBranch: 'main',
     versionLabel: 'main',
     framework: 'React',
+    architectureLayer: 'AI Agents',
+    detectedStacks: ['React', 'Python', 'FastAPI'],
     accent: 'secondary',
     isPublic: true,
     description: 'Streams prompt responses into local state.',
@@ -748,6 +766,8 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     selectedBranch: 'master',
     versionLabel: 'master',
     framework: 'React',
+    architectureLayer: 'UI / Edge',
+    detectedStacks: ['React', 'TypeScript'],
     accent: 'primary',
     isPublic: true,
     description: 'Renders collaborative vector diagrams inline.',
@@ -784,6 +804,8 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     selectedBranch: 'dev',
     versionLabel: 'v14',
     framework: 'Next.js',
+    architectureLayer: 'UI / Edge',
+    detectedStacks: ['Next.js', 'React'],
     accent: 'primary',
     isPublic: true,
     description: 'Interactive MDX documentation pane and sidebar.',
@@ -820,6 +842,8 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     selectedBranch: 'main',
     versionLabel: 'v1.1',
     framework: 'TypeScript',
+    architectureLayer: 'API & Routing',
+    detectedStacks: ['TypeScript'],
     accent: 'secondary',
     isPublic: true,
     description: 'Client-side session and role switcher mocks.',
@@ -856,6 +880,8 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     selectedBranch: 'main',
     versionLabel: 'v1.1',
     framework: 'React',
+    architectureLayer: 'UI / Edge',
+    detectedStacks: ['React'],
     accent: 'primary',
     isPublic: true,
     description: 'Unstyled, accessible UI primitives for React.',
@@ -892,6 +918,8 @@ export const PRESET_REPOS: Record<string, RepoItem> = {
     selectedBranch: 'main',
     versionLabel: 'v3.4',
     framework: 'TypeScript',
+    architectureLayer: 'UI / Edge',
+    detectedStacks: ['Tailwind CSS', 'TypeScript'],
     accent: 'secondary',
     isPublic: true,
     description: 'Live theme tokens and utility playground.',
@@ -935,15 +963,17 @@ export function createPlaceholderRepo(input: string, accent: RepoAccent): RepoIt
     branches: ['main'],
     selectedBranch: 'main',
     versionLabel: 'main',
-    framework: 'React',
+    framework: 'TypeScript',
+    architectureLayer: 'UI / Edge',
+    detectedStacks: [],
     accent,
     isPublic: true,
-    description: `Fetching metadata & src/components from ${owner}/${repo}...`,
+    description: `Scanning stack & modules from ${owner}/${repo}...`,
     components: [],
     mockDataMode: true,
     inheritTailwindTokens: true,
     overrideDarkTheme: false,
     fetchStatus: 'loading',
-    statusNotice: 'Scanning src/components...',
+    statusNotice: 'Analyzing stack & modules...',
   };
 }

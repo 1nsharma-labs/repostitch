@@ -51,10 +51,19 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
         </div>
       </header>
 
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <span className="px-1.5 py-0.5 rounded-sm bg-surface-elevated border border-outline font-mono text-[10px] text-secondary">
+          {repo.framework}
+        </span>
+        <span className="px-1.5 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-[10px] text-on-surface-muted">
+          {repo.architectureLayer}
+        </span>
+      </div>
+
       <div className="flex flex-wrap gap-1.5">
         {repo.fetchStatus === 'loading' ? (
           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-secondary animate-pulse">
-            Scanning src/components...
+            Analyzing stack &amp; modules...
           </span>
         ) : repo.isRateLimited ? (
           <button

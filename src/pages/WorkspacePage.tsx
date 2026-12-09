@@ -23,6 +23,7 @@ export function WorkspacePage() {
     githubUser,
     geminiApiKey,
     isSynthesizing,
+    isGeneratingDesign,
     autoStitch,
     openExportModal,
     openGitHubModal,
@@ -137,7 +138,7 @@ export function WorkspacePage() {
 
           <button
             type="button"
-            disabled={isSynthesizing}
+            disabled={isSynthesizing || isGeneratingDesign}
             onClick={() => void autoStitch()}
             className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-md transition-opacity duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_18px_rgba(139,92,246,0.4)] disabled:opacity-60"
           >
@@ -145,7 +146,7 @@ export function WorkspacePage() {
               auto_awesome
             </span>
             <span className="hidden sm:inline">
-              {isSynthesizing ? 'Inventing...' : 'Auto-Stitch UI'}
+              {isSynthesizing || isGeneratingDesign ? 'Designing...' : 'Auto-Stitch UI'}
             </span>
           </button>
 

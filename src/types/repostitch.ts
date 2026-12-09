@@ -1,6 +1,26 @@
 export type RepoAccent = 'primary' | 'secondary';
 
-export type FrameworkType = 'React' | 'Next.js' | 'Vue' | 'TypeScript';
+export type FrameworkType =
+  | 'React'
+  | 'Next.js'
+  | 'Vue'
+  | 'Svelte'
+  | 'Astro'
+  | 'Vanilla JS'
+  | 'Python'
+  | 'Rust'
+  | 'Go'
+  | 'MCP'
+  | 'TypeScript';
+
+export type ArchitectureLayer =
+  | 'UI / Edge'
+  | 'API & Routing'
+  | 'AI Agents'
+  | 'Tools / MCP'
+  | 'Data & Infra';
+
+export type ModuleKind = 'ui' | 'api' | 'agent' | 'tool' | 'theme';
 
 export interface RepoComponent {
   id: string;
@@ -8,7 +28,7 @@ export interface RepoComponent {
   filePath: string;
   sizeKb: number;
   selected: boolean;
-  category: 'ui' | 'theme';
+  category: ModuleKind;
   badgeText?: string;
   isPlaceholder?: boolean;
   propsContract: Record<string, string>;
@@ -27,6 +47,9 @@ export interface RepoItem {
   selectedBranch: string;
   versionLabel: string;
   framework: FrameworkType;
+  architectureLayer: ArchitectureLayer;
+  detectedStacks: string[];
+  readmeSummary?: string;
   accent: RepoAccent;
   isPublic: boolean;
   description: string;
@@ -114,8 +137,20 @@ export interface ProductBlueprint {
   };
 }
 
+export type DesignPresetId = 'auto' | 'obsidian' | 'crisp-saas' | 'dark-ops' | 'tactile';
+
+export interface StitchHtmlVersion {
+  id: string;
+  versionLabel: string;
+  html: string;
+  prompt: string;
+  presetId: DesignPresetId;
+  source: 'gemini' | 'local';
+  timestamp: string;
+}
+
 export type ViewMode = 'canvas' | 'split' | 'preview';
-export type PreviewMode = 'webcontainer' | 'mock';
+export type PreviewMode = 'stitch' | 'webcontainer';
 export type SurfaceMode = 'landing' | 'dashboard' | 'mobile';
 export type PreviewDevice = 'desktop' | 'tablet' | 'mobile';
 export type RepoLibraryTab = 'public' | 'private' | 'trending';
