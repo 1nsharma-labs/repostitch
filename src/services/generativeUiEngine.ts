@@ -54,6 +54,18 @@ function escapeHtml(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+const SVG_ICONS = {
+  play: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+  sparkles:
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"/></svg>',
+  terminal:
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
+  chevronRight:
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>',
+  layers:
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+};
+
 export function buildLocalStitchHtml(params: {
   blueprint: ProductBlueprint;
   repos: RepoItem[];
@@ -64,8 +76,9 @@ export function buildLocalStitchHtml(params: {
   const preset = resolveEffectivePreset(presetId, repos, surface);
   const t = preset.paletteTokens;
   const isLight = preset.themeMode === 'light';
-  const radiusCard = preset.id === 'tactile' ? 'rounded-2xl' : 'rounded-xl';
-  const radiusBtn = preset.id === 'tactile' ? 'rounded-full' : 'rounded-lg';
+  const radiusCard = preset.id === 'tactile' ? '16px' : '12px';
+  const radiusBtn = preset.id === 'tactile' ? '9999px' : '8px';
+  const primaryText = isLight ? '#FFFFFF' : '#09090B';
 
   const repoPayload = repos.map((r) => ({
     slug: r.slug,
@@ -89,40 +102,181 @@ export function buildLocalStitchHtml(params: {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>${safeProduct}</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/lucide@latest"></script>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <style>
-    body {
-      font-family: 'Inter', system-ui, sans-serif;
-      background-color: ${t.background};
-      color: ${t.text};
-      margin: 0;
+    :root {
+      --bg: ${t.background};
+      --surface: ${t.surface};
+      --surface-muted: ${t.surfaceMuted};
+      --text: ${t.text};
+      --muted: ${t.mutedText};
+      --border: ${t.border};
+      --primary: ${t.primary};
+      --secondary: ${t.secondary};
+      --on-primary: ${primaryText};
+      --r-card: ${radiusCard};
+      --r-btn: ${radiusBtn};
     }
-    .font-mono { font-family: 'JetBrains Mono', monospace; }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .shell { min-height: 100vh; display: flex; flex-direction: column; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 18px;
+      background: var(--surface-muted);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(10px);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand-icon {
+      width: 28px; height: 28px; border-radius: var(--r-btn);
+      background: var(--primary); color: var(--on-primary);
+      display: inline-flex; align-items: center; justify-content: center;
+      font-weight: 700; font-size: 13px; flex-shrink: 0;
+    }
+    .brand-title { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .brand-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px; border-radius: 9999px;
+      background: var(--surface); border: 1px solid var(--border);
+      color: var(--secondary); font-size: 11px;
+    }
+    .dot { width: 6px; height: 6px; border-radius: 9999px; background: var(--secondary); display: inline-block; }
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 7px 13px; border-radius: var(--r-btn); border: 1px solid transparent;
+      font-size: 12px; font-weight: 600; cursor: pointer;
+      transition: opacity 150ms ease-out, border-color 150ms ease-out, transform 150ms ease-out;
+    }
+    .btn:hover { opacity: 0.92; }
+    .btn-primary { background: var(--primary); color: var(--on-primary); }
+    .btn-secondary { background: var(--secondary); color: var(--on-primary); }
+    .btn-ghost { background: var(--surface); color: var(--text); border-color: var(--border); }
+    .btn-ghost:hover { border-color: var(--primary); }
+    .input {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: var(--r-btn); padding: 8px 12px; font-size: 12px; outline: none;
+      transition: border-color 150ms ease-out;
+    }
+    .input:focus { border-color: var(--primary); }
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--r-card); padding: 16px;
+    }
+
+    /* Landing Layout */
+    .landing-main { max-width: 980px; width: 100%; margin: 0 auto; padding: 24px 18px 40px; display: flex; flex-direction: column; gap: 28px; }
+    .hero {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card);
+      padding: 36px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 14px;
+      box-shadow: 0 18px 50px rgba(0, 0, 0, ${isLight ? '0.06' : '0.35'});
+    }
+    .hero h1 { margin: 0; font-size: clamp(24px, 3.5vw, 36px); line-height: 1.15; letter-spacing: -0.025em; max-width: 720px; }
+    .hero p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--muted); max-width: 600px; }
+    .waitlist-form { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+    .section-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
+    .badge-tag {
+      display: inline-block; padding: 2px 8px; border-radius: 6px;
+      background: var(--surface-muted); border: 1px solid var(--border);
+      color: var(--muted); font-size: 11px;
+    }
+    .tier-btn { text-align: left; cursor: pointer; width: 100%; transition: border-color 150ms ease-out; }
+    .tier-price { font-size: 24px; font-weight: 700; margin: 6px 0; }
+
+    /* Dashboard Layout */
+    .dash-layout { flex: 1; display: grid; grid-template-columns: 230px 1fr; min-height: 0; }
+    @media (max-width: 760px) { .dash-layout { grid-template-columns: 1fr; } }
+    .dash-sidebar {
+      background: var(--surface-muted); border-right: 1px solid var(--border);
+      padding: 14px; display: flex; flex-direction: column; gap: 16px;
+    }
+    .nav-list { display: flex; flex-direction: column; gap: 4px; }
+    .dash-nav-btn {
+      width: 100%; display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 10px; border-radius: var(--r-btn); border: 1px solid transparent;
+      background: transparent; color: var(--muted); font-size: 12px; font-weight: 500; cursor: pointer;
+    }
+    .dash-nav-btn.active { background: var(--surface); border-color: var(--border); color: var(--text); }
+    .stack-list { border-top: 1px solid var(--border); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .stack-item { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-btn); padding: 9px 10px; }
+    .dash-main { padding: 18px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; }
+    .kpi-card { display: flex; flex-direction: column; gap: 4px; }
+    .kpi-val { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+    .toolbar-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+    .mod-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+    .mod-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 4px 8px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--surface-muted); color: var(--text); font-size: 11px; cursor: pointer;
+    }
+    .mod-pill:hover { border-color: var(--secondary); }
+    .console-box {
+      background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-btn);
+      padding: 10px 12px; font-size: 11px; color: var(--muted);
+      max-height: 130px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
+    }
+    .bridge-form { display: flex; gap: 8px; }
+    .bridge-form .input { flex: 1; min-width: 0; }
+
+    /* Mobile Surface */
+    .mobile-stage { flex: 1; display: flex; align-items: center; justify-content: center; padding: 20px; }
+    .phone-frame {
+      width: 100%; max-width: 350px; min-height: 550px;
+      background: var(--surface-muted); border: 4px solid var(--border); border-radius: 30px;
+      overflow: hidden; display: flex; flex-direction: column;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, ${isLight ? '0.12' : '0.6'});
+    }
+    .phone-notch {
+      height: 28px; background: var(--bg); padding: 0 18px;
+      display: flex; align-items: center; justify-content: space-between; font-size: 10px;
+    }
+    .notch-bar { width: 58px; height: 5px; border-radius: 9999px; background: var(--border); }
+    .phone-body { flex: 1; padding: 14px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+    .phone-tabs {
+      height: 48px; background: var(--bg); border-top: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-around; padding: 0 8px;
+    }
+    .mobile-tab-btn { background: transparent; border: none; font-size: 11px; cursor: pointer; padding: 6px 8px; }
+    .hidden { display: none; }
   </style>
 </head>
-<body class="min-h-screen antialiased">
-  <div id="app" class="min-h-screen flex flex-col">
-    <!-- Top Header -->
-    <header style="background:${t.surfaceMuted};border-color:${t.border}" class="border-b px-5 h-14 flex items-center justify-between gap-3 sticky top-0 z-20 backdrop-blur">
-      <div class="flex items-center gap-2.5 min-w-0">
-        <span style="background:${t.primary}" class="w-7 h-7 ${radiusBtn} flex items-center justify-center text-white font-mono text-xs font-bold shrink-0">
-          ${safeProduct.charAt(0).toUpperCase()}
-        </span>
-        <div class="min-w-0">
-          <div class="text-sm font-semibold truncate">${safeProduct}</div>
-          <div style="color:${t.mutedText}" class="text-[11px] font-mono truncate">${escapeHtml(preset.name)} · ${repos.length} repos stitched</div>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-icon mono">${safeProduct.charAt(0).toUpperCase()}</span>
+        <div style="min-width:0">
+          <div class="brand-title">${safeProduct}</div>
+          <div class="brand-sub mono">${escapeHtml(preset.name)} · ${repos.length} repos stitched</div>
         </div>
       </div>
 
-      <div class="flex items-center gap-2">
-        <span style="background:${t.surface};border-color:${t.border};color:${t.secondary}" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-mono text-[11px]">
-          <span style="background:${t.secondary}" class="w-1.5 h-1.5 rounded-full"></span>
-          ${escapeHtml(surface.toUpperCase())}
+      <div class="topbar-actions">
+        <span class="pill mono">
+          <span class="dot"></span>
+          <span>${escapeHtml(surface.toUpperCase())}</span>
         </span>
-        <button id="open-runner-btn" type="button" style="background:${t.primary};color:${isLight ? '#FFFFFF' : '#09090B'}" class="${radiusBtn} px-3 py-1.5 text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 transition">
-          <i data-lucide="play" class="w-3.5 h-3.5"></i>
+        <button id="open-runner-btn" type="button" class="btn btn-primary">
+          ${SVG_ICONS.play}
           <span>${escapeHtml(blueprint.dashboard.primaryActionLabel)}</span>
         </button>
       </div>
@@ -131,56 +285,53 @@ export function buildLocalStitchHtml(params: {
     ${
       surface === 'landing'
         ? `
-    <!-- LANDING PAGE SURFACE -->
-    <main class="flex-1 max-w-5xl mx-auto w-full p-6 space-y-8">
-      <section style="background:${t.surface};border-color:${t.border}" class="${radiusCard} border p-7 sm:p-10 text-center space-y-5 relative overflow-hidden">
-        <span style="background:${t.surfaceMuted};border-color:${t.border};color:${t.primary}" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border font-mono text-xs">
-          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+    <main class="landing-main">
+      <section class="hero">
+        <span class="pill mono" style="color:var(--primary)">
+          ${SVG_ICONS.sparkles}
           <span>${escapeHtml(blueprint.targetAudience)}</span>
         </span>
-        <h1 class="text-3xl sm:text-4xl font-bold tracking-tight max-w-3xl mx-auto">${safeHero}</h1>
-        <p style="color:${t.mutedText}" class="text-sm sm:text-base max-w-2xl mx-auto">${safeSubHero}</p>
-        <form id="waitlist-form" class="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-          <input id="waitlist-email" type="email" required placeholder="engineer@company.dev" style="background:${t.background};border-color:${t.border};color:${t.text}" class="${radiusBtn} border px-3.5 py-2 text-xs font-mono w-64 focus:outline-none" />
-          <button type="submit" style="background:${t.primary};color:${isLight ? '#FFFFFF' : '#09090B'}" class="${radiusBtn} px-4 py-2 text-xs font-semibold hover:opacity-90 transition">
+        <h1>${safeHero}</h1>
+        <p>${safeSubHero}</p>
+        <form id="waitlist-form" class="waitlist-form">
+          <input id="waitlist-email" class="input mono" type="email" required placeholder="engineer@company.dev" style="width:240px" />
+          <button type="submit" class="btn btn-primary">
             <span id="waitlist-cta">${escapeHtml(blueprint.landing.primaryCta)}</span>
           </button>
         </form>
-        <div id="waitlist-status" style="color:${t.secondary}" class="hidden text-xs font-mono"></div>
+        <div id="waitlist-status" class="mono hidden" style="font-size:12px;color:var(--secondary)"></div>
       </section>
 
-      <!-- Stack & Capability Feature Grid -->
-      <section class="space-y-3">
-        <div class="flex items-center justify-between">
-          <h2 class="text-lg font-semibold">Synthesized Multi-Stack Capabilities</h2>
-          <span style="color:${t.mutedText}" class="font-mono text-xs">${repos.length} repositories wired</span>
+      <section>
+        <div class="section-head">
+          <h2>Synthesized Multi-Stack Capabilities</h2>
+          <span class="mono" style="font-size:11px;color:var(--muted)">${repos.length} repositories wired</span>
         </div>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="grid-2">
           ${blueprint.landing.features
             .map(
               (f, idx) => `
-          <article style="background:${t.surface};border-color:${t.border}" class="${radiusCard} border p-5 space-y-2">
-            <div class="flex items-center justify-between gap-2">
-              <span style="color:${t.secondary}" class="font-mono text-xs">${escapeHtml(f.sourceRepo)}</span>
-              <span style="background:${t.surfaceMuted};border-color:${t.border};color:${t.mutedText}" class="px-2 py-0.5 rounded font-mono text-[11px] border">Module #${idx + 1}</span>
+          <article class="card">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+              <span class="mono" style="font-size:11px;color:var(--secondary)">${escapeHtml(f.sourceRepo)}</span>
+              <span class="badge-tag mono">Module #${idx + 1}</span>
             </div>
-            <h3 class="text-base font-semibold">${escapeHtml(f.title)}</h3>
-            <p style="color:${t.mutedText}" class="text-xs leading-relaxed">${escapeHtml(f.description)}</p>
+            <h3 style="margin:0 0 6px;font-size:15px;">${escapeHtml(f.title)}</h3>
+            <p style="margin:0;font-size:12px;line-height:1.5;color:var(--muted)">${escapeHtml(f.description)}</p>
           </article>`
             )
             .join('')}
         </div>
       </section>
 
-      <!-- Interactive Pricing Tiers -->
-      <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <section class="grid-3">
         ${blueprint.landing.pricingTiers
           .map(
             (tier, idx) => `
-        <button type="button" data-tier="${escapeHtml(tier.name)}" style="background:${t.surface};border-color:${idx === 1 ? t.primary : t.border}" class="tier-btn text-left ${radiusCard} border p-5 space-y-2 transition">
-          <div style="color:${t.mutedText}" class="font-mono text-xs">${escapeHtml(tier.name)}</div>
-          <div class="text-2xl font-bold">${escapeHtml(tier.price)}</div>
-          <p style="color:${t.mutedText}" class="text-xs">${escapeHtml(tier.summary)}</p>
+        <button type="button" data-tier="${escapeHtml(tier.name)}" class="card tier-btn" style="border-color:${idx === 1 ? 'var(--primary)' : 'var(--border)'}">
+          <div class="mono" style="font-size:11px;color:var(--muted)">${escapeHtml(tier.name)}</div>
+          <div class="tier-price">${escapeHtml(tier.price)}</div>
+          <div style="font-size:12px;color:var(--muted)">${escapeHtml(tier.summary)}</div>
         </button>`
           )
           .join('')}
@@ -188,61 +339,58 @@ export function buildLocalStitchHtml(params: {
     </main>`
         : surface === 'mobile'
           ? `
-    <!-- MOBILE APP SURFACE -->
-    <main class="flex-1 flex items-center justify-center p-5">
-      <div style="background:${t.surfaceMuted};border-color:${t.border}" class="w-full max-w-[350px] rounded-[30px] border-4 overflow-hidden shadow-2xl flex flex-col min-h-[560px]">
-        <div style="background:${t.background}" class="h-7 px-5 flex items-center justify-between text-[10px] font-mono">
+    <main class="mobile-stage">
+      <div class="phone-frame">
+        <div class="phone-notch mono">
           <span>9:41</span>
-          <span style="background:${t.border}" class="w-16 h-1.5 rounded-full"></span>
-          <span style="color:${t.secondary}">LIVE</span>
+          <span class="notch-bar"></span>
+          <span style="color:var(--secondary)">LIVE</span>
         </div>
 
-        <div class="flex-1 p-4 space-y-3.5 overflow-y-auto">
-          <div class="flex items-center justify-between">
+        <div class="phone-body">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
             <div>
-              <div id="mobile-tab-title" style="color:${t.secondary}" class="font-mono text-[11px] uppercase">${escapeHtml(blueprint.mobile.tabs[0] || 'Home')}</div>
-              <h1 class="text-base font-bold">${escapeHtml(blueprint.mobile.greeting)}</h1>
+              <div id="mobile-tab-title" class="mono" style="font-size:11px;color:var(--secondary);text-transform:uppercase">${escapeHtml(blueprint.mobile.tabs[0] || 'Home')}</div>
+              <div style="font-size:15px;font-weight:700">${escapeHtml(blueprint.mobile.greeting)}</div>
             </div>
-            <span style="background:${t.primary};color:${isLight ? '#FFFFFF' : '#09090B'}" class="w-8 h-8 rounded-full flex items-center justify-center font-mono text-xs font-bold">
-              ${safeProduct.charAt(0).toUpperCase()}
-            </span>
+            <span class="brand-icon mono" style="border-radius:9999px">${safeProduct.charAt(0).toUpperCase()}</span>
           </div>
 
-          <div class="flex flex-wrap gap-1.5">
+          <div style="display:flex;flex-wrap:wrap;gap:6px;">
             ${blueprint.mobile.quickActions
               .map(
                 (act) => `
-            <button type="button" data-action="${escapeHtml(act)}" style="background:${t.surface};border-color:${t.border}" class="mobile-action-btn px-3 py-1.5 rounded-full border font-mono text-[11px] hover:opacity-80">
+            <button type="button" data-action="${escapeHtml(act)}" class="mobile-action-btn btn btn-ghost mono" style="padding:5px 10px;border-radius:9999px;font-size:11px">
               ${escapeHtml(act)}
             </button>`
               )
               .join('')}
           </div>
 
-          <div id="mobile-toast" style="background:${t.surface};border-color:${t.secondary};color:${t.secondary}" class="hidden px-3 py-2 rounded-xl border font-mono text-[11px]"></div>
+          <div id="mobile-toast" class="card mono hidden" style="padding:8px 10px;border-color:var(--secondary);color:var(--secondary);font-size:11px"></div>
 
-          <div class="space-y-2.5">
+          <div style="display:flex;flex-direction:column;gap:8px;">
             ${blueprint.mobile.cards
               .map(
                 (card) => `
-            <div style="background:${t.surface};border-color:${t.border}" class="rounded-2xl border p-3.5 space-y-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-semibold">${escapeHtml(card.title)}</span>
-                <span style="color:${t.primary};background:${t.surfaceMuted}" class="px-2 py-0.5 rounded-full font-mono text-[10px]">${escapeHtml(card.badge)}</span>
+            <div class="card" style="padding:12px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+                <strong style="font-size:12px;">${escapeHtml(card.title)}</strong>
+                <span class="badge-tag mono" style="color:var(--primary)">${escapeHtml(card.badge)}</span>
               </div>
-              <p style="color:${t.mutedText}" class="text-[11px] leading-snug">${escapeHtml(card.subtitle)}</p>
-              <div style="color:${t.mutedText}" class="font-mono text-[10px]">${escapeHtml(card.repoSlug)}</div>
+              <p style="margin:0 0 6px;font-size:11px;line-height:1.4;color:var(--muted)">${escapeHtml(card.subtitle)}</p>
+              <div class="mono" style="font-size:10px;color:var(--muted)">${escapeHtml(card.repoSlug)}</div>
             </div>`
               )
               .join('')}
           </div>
         </div>
 
-        <nav style="background:${t.background};border-color:${t.border}" class="h-13 border-t py-2.5 px-2 flex items-center justify-around">
+        <nav class="phone-tabs">
           ${blueprint.mobile.tabs
             .map(
               (tab, idx) => `
-          <button type="button" data-mobile-tab="${escapeHtml(tab)}" style="color:${idx === 0 ? t.secondary : t.mutedText}" class="mobile-tab-btn px-2 py-1 rounded font-mono text-[11px]">
+          <button type="button" data-mobile-tab="${escapeHtml(tab)}" class="mobile-tab-btn mono" style="color:${idx === 0 ? 'var(--secondary)' : 'var(--muted)'}">
             ${escapeHtml(tab)}
           </button>`
             )
@@ -251,81 +399,76 @@ export function buildLocalStitchHtml(params: {
       </div>
     </main>`
           : `
-    <!-- DASHBOARD SURFACE -->
-    <div class="flex-1 grid grid-cols-1 md:grid-cols-12">
-      <aside style="background:${t.surfaceMuted};border-color:${t.border}" class="md:col-span-3 border-b md:border-b-0 md:border-r p-4 space-y-4">
-        <div class="space-y-1">
+    <div class="dash-layout">
+      <aside class="dash-sidebar">
+        <div class="nav-list">
           ${blueprint.dashboard.navItems
             .map(
               (nav, idx) => `
-          <button type="button" data-nav="${escapeHtml(nav)}" style="${idx === 0 ? `background:${t.surface};border-color:${t.border};color:${t.text}` : `color:${t.mutedText}`}" class="dash-nav-btn w-full text-left px-3 py-2 ${radiusBtn} border border-transparent text-xs font-medium flex items-center justify-between">
+          <button type="button" data-nav="${escapeHtml(nav)}" class="dash-nav-btn ${idx === 0 ? 'active' : ''}">
             <span>${escapeHtml(nav)}</span>
-            <i data-lucide="chevron-right" class="w-3.5 h-3.5 opacity-60"></i>
+            ${SVG_ICONS.chevronRight}
           </button>`
             )
             .join('')}
         </div>
 
-        <div style="border-color:${t.border}" class="pt-3 border-t space-y-2">
-          <div style="color:${t.mutedText}" class="font-mono text-[11px] uppercase tracking-wider px-1">Architecture Stack</div>
+        <div class="stack-list">
+          <div class="mono" style="font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);padding:0 4px;">
+            Architecture Stack
+          </div>
           ${repos
             .map(
               (r) => `
-          <div style="background:${t.surface};border-color:${t.border}" class="p-2.5 ${radiusBtn} border space-y-1">
-            <div class="flex items-center justify-between gap-1.5">
-              <span class="font-mono text-[11px] font-semibold truncate">${escapeHtml(r.slug)}</span>
-              <span style="color:${t.secondary}" class="font-mono text-[10px] shrink-0">${escapeHtml(r.framework)}</span>
+          <div class="stack-item">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+              <span class="mono" style="font-size:11px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(r.slug)}</span>
+              <span class="mono" style="font-size:10px;color:var(--secondary);flex-shrink:0">${escapeHtml(r.framework)}</span>
             </div>
-            <div style="color:${t.mutedText}" class="font-mono text-[10px]">${escapeHtml(r.architectureLayer)}</div>
+            <div class="mono" style="font-size:10px;color:var(--muted);margin-top:2px">${escapeHtml(r.architectureLayer)}</div>
           </div>`
             )
             .join('')}
         </div>
       </aside>
 
-      <main class="md:col-span-9 p-5 space-y-5 overflow-y-auto">
-        <!-- KPI Strip + Sparkline -->
-        <section class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <main class="dash-main">
+        <section class="grid-3">
           ${blueprint.dashboard.kpis
             .map(
               (kpi) => `
-          <div style="background:${t.surface};border-color:${t.border}" class="${radiusCard} border p-4 space-y-1">
-            <div style="color:${t.mutedText}" class="font-mono text-[11px]">${escapeHtml(kpi.label)}</div>
-            <div class="text-2xl font-bold tracking-tight">${escapeHtml(kpi.value)}</div>
-            <div style="color:${t.secondary}" class="font-mono text-[11px]">${escapeHtml(kpi.delta)}</div>
+          <div class="card kpi-card">
+            <span class="mono" style="font-size:11px;color:var(--muted)">${escapeHtml(kpi.label)}</span>
+            <span class="kpi-val">${escapeHtml(kpi.value)}</span>
+            <span class="mono" style="font-size:11px;color:var(--secondary)">${escapeHtml(kpi.delta)}</span>
           </div>`
             )
             .join('')}
         </section>
 
-        <!-- Search & Layer Filter -->
-        <section class="flex flex-wrap items-center justify-between gap-2">
-          <div class="relative flex-1 min-w-[200px]">
-            <input id="module-search" type="search" placeholder="Filter stitched modules, APIs, or agents..." style="background:${t.surface};border-color:${t.border};color:${t.text}" class="w-full ${radiusBtn} border px-3 py-2 text-xs font-mono focus:outline-none" />
-          </div>
-          <div id="active-section-label" style="color:${t.mutedText}" class="font-mono text-xs">
+        <section class="toolbar-row">
+          <input id="module-search" class="input mono" type="search" placeholder="Filter stitched modules, APIs, or agents..." style="flex:1;min-width:200px" />
+          <span id="active-section-label" class="mono" style="font-size:11px;color:var(--muted)">
             View: ${escapeHtml(blueprint.dashboard.navItems[0] || 'Overview')}
-          </div>
+          </span>
         </section>
 
-        <!-- Polyglot Repo Modules -->
-        <section id="modules-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-3.5"></section>
+        <section id="modules-grid" class="grid-2"></section>
 
-        <!-- Interactive Command / Execution Output -->
-        <section style="background:${t.surface};border-color:${t.border}" class="${radiusCard} border p-4 space-y-2.5">
-          <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold inline-flex items-center gap-1.5">
-              <i data-lucide="terminal" class="w-3.5 h-3.5" style="color:${t.primary}"></i>
+        <section class="card" style="display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--text)">
+              <span style="color:var(--primary);display:inline-flex">${SVG_ICONS.terminal}</span>
               <span>Interactive Runtime Bridge</span>
             </span>
-            <span style="color:${t.mutedText}" class="font-mono text-[11px]">${safeTagline}</span>
+            <span class="mono" style="font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:280px">${safeTagline}</span>
           </div>
-          <div id="bridge-log" style="background:${t.background};border-color:${t.border};color:${t.mutedText}" class="${radiusBtn} border p-3 font-mono text-xs space-y-1 max-h-36 overflow-y-auto">
+          <div id="bridge-log" class="console-box mono">
             <div>✓ ${safeProduct} initialized with ${repos.length} polyglot repositories.</div>
           </div>
-          <form id="bridge-form" class="flex items-center gap-2">
-            <input id="bridge-input" type="text" placeholder="Run a prompt, API probe, or agent command..." style="background:${t.background};border-color:${t.border};color:${t.text}" class="flex-1 ${radiusBtn} border px-3 py-1.5 text-xs font-mono focus:outline-none" />
-            <button type="submit" style="background:${t.secondary};color:${isLight ? '#FFFFFF' : '#09090B'}" class="${radiusBtn} px-3.5 py-1.5 text-xs font-semibold">Execute</button>
+          <form id="bridge-form" class="bridge-form">
+            <input id="bridge-input" class="input mono" type="text" placeholder="Run a prompt, API probe, or agent command..." />
+            <button type="submit" class="btn btn-secondary">Execute</button>
           </form>
         </section>
       </main>
@@ -351,18 +494,18 @@ export function buildLocalStitchHtml(params: {
 
       grid.innerHTML = filtered.map((repo) => {
         const pills = repo.modules.slice(0, 4).map((m) =>
-          '<button type="button" data-run-mod="' + repo.slug + '::' + m.name + '" style="background:' + TOKENS.surfaceMuted + ';border-color:' + TOKENS.border + '" class="mod-pill px-2 py-1 rounded border font-mono text-[11px] hover:opacity-80">' +
+          '<button type="button" data-run-mod="' + repo.slug + '::' + m.name + '" class="mod-pill mono">' +
             '<span style="color:' + TOKENS.secondary + '">[' + m.kind.toUpperCase() + ']</span> ' + m.name +
           '</button>'
         ).join('');
 
-        return '<article style="background:' + TOKENS.surface + ';border-color:' + TOKENS.border + '" class="${radiusCard} border p-4 space-y-2.5">' +
-          '<div class="flex items-center justify-between gap-2">' +
-            '<span class="font-mono text-xs font-semibold truncate">' + repo.slug + '</span>' +
-            '<span style="color:' + TOKENS.primary + ';background:' + TOKENS.surfaceMuted + ';border-color:' + TOKENS.border + '" class="px-2 py-0.5 rounded border font-mono text-[10px]">' + repo.stack + ' · ' + repo.layer + '</span>' +
+        return '<article class="card">' +
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">' +
+            '<span class="mono" style="font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + repo.slug + '</span>' +
+            '<span class="badge-tag mono" style="color:' + TOKENS.primary + '">' + repo.stack + ' · ' + repo.layer + '</span>' +
           '</div>' +
-          '<p style="color:' + TOKENS.mutedText + '" class="text-xs leading-relaxed">' + (repo.description || 'Connected repository module') + '</p>' +
-          '<div class="flex flex-wrap gap-1.5">' + (pills || '<span style="color:' + TOKENS.mutedText + '" class="font-mono text-[11px]">Core repository linked</span>') + '</div>' +
+          '<p style="margin:0;font-size:12px;line-height:1.5;color:' + TOKENS.mutedText + '">' + (repo.description || 'Connected repository module') + '</p>' +
+          '<div class="mod-pills">' + (pills || '<span class="mono" style="font-size:11px;color:' + TOKENS.mutedText + '">Core repository linked</span>') + '</div>' +
         '</article>';
       }).join('');
 
@@ -389,14 +532,8 @@ export function buildLocalStitchHtml(params: {
 
     document.querySelectorAll('.dash-nav-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.dash-nav-btn').forEach((b) => {
-          b.style.background = 'transparent';
-          b.style.borderColor = 'transparent';
-          b.style.color = TOKENS.mutedText;
-        });
-        btn.style.background = TOKENS.surface;
-        btn.style.borderColor = TOKENS.border;
-        btn.style.color = TOKENS.text;
+        document.querySelectorAll('.dash-nav-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
         const lbl = document.getElementById('active-section-label');
         if (lbl) lbl.textContent = 'View: ' + btn.getAttribute('data-nav');
       });
@@ -472,10 +609,6 @@ export function buildLocalStitchHtml(params: {
         }
       });
     });
-
-    if (window.lucide && typeof window.lucide.createIcons === 'function') {
-      window.lucide.createIcons();
-    }
   </script>
 </body>
 </html>`;
@@ -513,14 +646,14 @@ export async function generateStitchHtml(params: {
 
   const surfaceInstruction =
     surface === 'landing'
-      ? 'Design a conversion-grade SaaS / Developer Product LANDING PAGE with hero, interactive demo/waitlist form, capability showcase derived from every stitched repo, architecture diagram or live sandbox preview card, and interactive pricing/CTA.'
+      ? 'Design a conversion-grade SaaS / Developer Product LANDING PAGE with hero, interactive demo/waitlist form, capability showcase derived from every stitched repo, architecture preview card, and interactive pricing/CTA.'
       : surface === 'mobile'
         ? 'Design a sleek MOBILE APP wrapped inside a centered 360px phone viewport frame with status bar, interactive quick actions, gesture-friendly cards driven by the repos, a working interactive drawer/sheet or modal, and a clickable bottom tab bar that switches views.'
-        : 'Design a rich, human-usable interactive WEB APPLICATION DASHBOARD combining all stitched repos into a cohesive workspace: sidebar navigation switching real views, KPI metrics, interactive controls/filters, live simulated API/Agent/Tool execution outputs, and clean SVG/CSS charts or node visualizations.';
+        : 'Design a rich, human-usable interactive WEB APPLICATION DASHBOARD combining all stitched repos into a cohesive workspace: sidebar navigation switching real views, KPI metrics, interactive controls/filters, live simulated API/Agent/Tool execution outputs, and clean inline SVG charts/sparklines.';
 
   const prompt = `You are a Principal UI/UX Engineer and Frontend Architect (Google Stitch quality).
 
-Generate a COMPLETE, self-contained, interactive HTML5 document for the following invented software product:
+Generate a COMPLETE, 100% SELF-CONTAINED, interactive HTML5 document for the following invented software product:
 Product Name: ${blueprint.productName}
 Tagline: ${blueprint.tagline}
 Target Audience: ${blueprint.targetAudience}
@@ -534,13 +667,15 @@ ${surfaceInstruction}
 
 Design System Preset: ${preset.name} (${preset.reference})
 Theme Directives: ${preset.promptDirectives}
+Palette Tokens: ${JSON.stringify(preset.paletteTokens)}
 Typography: ${preset.typographyHint}
 
-Technical Requirements:
+CRITICAL Self-Containment & Styling Requirements:
 1. Output ONLY raw valid HTML starting with <!DOCTYPE html> and ending with </html> (NO markdown fences, NO commentary).
-2. Load Tailwind CSS via <script src="https://cdn.tailwindcss.com"></script> and Lucide Icons via <script src="https://unpkg.com/lucide@latest"></script> (call lucide.createIcons() at the end of your script).
-3. Load Inter and JetBrains Mono from Google Fonts.
-4. Make the UI genuinely interactive with Vanilla JavaScript: working tab switches, live search/filters, clickable action buttons that update DOM state realistically, interactive forms/drawers, and realistic domain-specific data derived from the stitched repos (ZERO "Lorem ipsum" or empty placeholders).`;
+2. ZERO EXTERNAL CDN DEPENDENCIES: Do NOT rely on cdn.tailwindcss.com, unpkg.com, Bootstrap, or external CSS/JS CDNs for layout, styling, or icons—they may be blocked by strict iframe/COEP policies.
+3. Write COMPLETE, modern, responsive inline <style> CSS using CSS Custom Properties (:root tokens), CSS Grid, Flexbox, crisp 1px borders, glassmorphism/card elevation, typography scale (system-ui + monospace), pill badges, styled inputs/buttons, and hover/focus states.
+4. Use crisp inline <svg> icons (and inline SVG charts/diagrams where helpful) — never external icon fonts or scripts.
+5. Make the UI genuinely interactive with Vanilla JavaScript inside a <script> tag: working tab switches, live search/filters, clickable action buttons that update DOM state realistically, interactive forms/drawers, and realistic domain-specific data derived from the stitched repos (ZERO "Lorem ipsum" or empty placeholders).`;
 
   try {
     const res = await fetch(
@@ -622,12 +757,11 @@ function applyLocalRefinement(
     });
   }
 
-  // Otherwise inject a live interactive refinement banner/module card into the current HTML
   const injectedWidget = `
-  <section style="margin:16px auto;max-width:960px;padding:16px;border-radius:12px;border:1px solid #8B5CF6;background:rgba(139,92,246,0.08);font-family:Inter,sans-serif;">
+  <section style="margin:16px auto;max-width:960px;padding:16px;border-radius:12px;border:1px solid #8B5CF6;background:rgba(139,92,246,0.08);font-family:Inter,system-ui,sans-serif;">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;">
       <strong style="font-size:13px;">Refined Module: ${escapeHtml(instruction)}</strong>
-      <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#06B6D4;">Applied locally</span>
+      <span style="font-family:ui-monospace,monospace;font-size:11px;color:#06B6D4;">Applied locally</span>
     </div>
     <p style="font-size:12px;opacity:0.85;margin:0;">
       Interactive module synthesized for "${escapeHtml(instruction)}" across ${repos
@@ -665,7 +799,7 @@ export async function refineStitchHtml(params: {
   }
 
   const activePreset = DESIGN_PRESETS[presetId];
-  const prompt = `You are a Principal UI/UX Engineer refining an existing interactive HTML5 + Tailwind CDN + Lucide web application.
+  const prompt = `You are a Principal UI/UX Engineer refining an existing self-contained interactive HTML5 web application.
 
 Active Design Preset: ${activePreset.name} (${activePreset.promptDirectives})
 
@@ -680,7 +814,7 @@ ${currentHtml.slice(0, 24000)}
 
 Instructions:
 - Apply the user's requested changes cleanly to the existing HTML document.
-- Preserve interactivity, Tailwind CDN, Lucide icons (lucide.createIcons()), and self-contained Vanilla JS.
+- Keep 100% self-contained inline <style> CSS, inline <svg> icons, and Vanilla JS (NO external CDNs like cdn.tailwindcss.com or unpkg.com).
 - Output ONLY the complete updated HTML5 document starting with <!DOCTYPE html> and ending with </html> (NO markdown fences, NO commentary).`;
 
   try {
