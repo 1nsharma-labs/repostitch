@@ -18,7 +18,7 @@ RUN npm run build
 # ─────────────────────────────────────────────────────────────────────────────
 # Stage 2 — serve with nginx (COOP/COEP + SPA fallback baked in)
 # ─────────────────────────────────────────────────────────────────────────────
-FROM nginx:1.27-alpine AS runner
+FROM nginx:1.29-alpine AS runner
 
 LABEL org.opencontainers.image.title="RepoStitch" \
       org.opencontainers.image.description="Stitch open-source repos into one live frontend" \
