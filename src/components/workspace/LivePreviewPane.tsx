@@ -136,6 +136,24 @@ export function LivePreviewPane() {
   }, [consoleLogs.length, isConsoleOpen]);
 
   useEffect(() => {
+    const validSurfaces = new Set<SurfaceMode>([
+      'landing',
+      'dashboard',
+      'mobile',
+      'onboarding',
+      'pricing',
+    ]);
+    const handleMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; surface?: SurfaceMode } | null;
+      if (data?.type === 'repostitch:navigate' && data.surface && validSurfaces.has(data.surface)) {
+        setSurfaceMode(data.surface);
+      }
+    };
+    window.addEventListener('message', handleMessage);
+    return () => window.removeEventListener('message', handleMessage);
+  }, [setSurfaceMode]);
+
+  useEffect(() => {
     if (!swarmReplayActive) return;
     if (replayStep >= 4) {
       setSwarmReplayActive(false);
@@ -1032,17 +1050,32 @@ export function LivePreviewPane() {
 
               <div className="p-2 rounded bg-surface border border-outline space-y-1.5">
                 <div className="font-mono text-[10px] uppercase tracking-wider text-on-primary-soft">
-                  Repo-to-Role Wiring &amp; State Flow
+                  Repo-to-Role Wiring, DDD &amp; Git Reuse
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-2">
                   {liveProjectArchitecture.wiringFlows.map((flow, idx) => (
-                    <div key={`${flow.sourceRepo}-${idx}`} className="font-mono text-[10px] leading-snug">
+                    <div key={`${flow.sourceRepo}-${idx}`} className="font-mono text-[10px] leading-snug border-b border-outline/60 pb-1.5 last:border-b-0 last:pb-0">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-on-surface font-medium">{flow.sourceRepo}</span>
-                        <span className="text-secondary">{flow.targetLayer}</span>
+                        <span className="text-secondary">{flow.dddLayer || flow.targetLayer}</span>
                       </div>
                       <div className="text-on-surface-muted">{flow.ownership}</div>
                       <div className="text-on-surface-muted/80">↳ {flow.dataFlow}</div>
+                      {flow.reuseMethod && (
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded bg-surface-elevated border border-outline text-on-primary-soft">
+                            {flow.reuseMethod}
+                          </span>
+                          {flow.licenseNote && (
+                            <span className="text-warning/90">{flow.licenseNote}</span>
+                          )}
+                        </div>
+                      )}
+                      {flow.cliCommand && (
+                        <code className="block mt-0.5 text-[9px] text-secondary/90 truncate">
+                          $ {flow.cliCommand}
+                        </code>
+                      )}
                     </div>
                   ))}
                 </div>

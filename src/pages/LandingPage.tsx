@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { GitHubIcon, RepoStitchLogo } from '../components/Logo';
 import { ConnectGitHubModal } from '../components/modals/ConnectGitHubModal';
 import { GeminiKeyModal } from '../components/modals/GeminiKeyModal';
 import { ImportSheetModal } from '../components/modals/ImportSheetModal';
+import { SkipLink } from '../components/layout/SkipLink';
 import { DESIGN_PRESETS } from '../services/designPresets';
 import { buildLocalStitchHtml } from '../services/generativeUiEngine';
 import {
@@ -14,7 +15,102 @@ import {
 import { buildLocalBlueprint } from '../services/productSynthesizer';
 import { useStitchStore } from '../store/useStitchStore';
 import type { DesignPresetId, RepoAccent, RepoItem, SurfaceMode } from '../types/repostitch';
+import {
+  Badge,
+  BareInput,
+  Body,
+  Button,
+  Card,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardSubtitle,
+  CardTitle,
+  Chip,
+  Container,
+  Display,
+  Headline,
+  Mono,
+  Section,
+  SectionHeader,
+  StatusDot,
+  Title,
+} from '../design-system';
 
+/* ---------------------------------- Icons --------------------------------- */
+type IconProps = { className?: string };
+const iconBase = 'w-4 h-4';
+
+function SparklesIcon({ className = iconBase }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+      <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" strokeLinejoin="round" />
+      <path d="M19 15l.9 2.4L22 18l-2.1.6L19 21l-.9-2.4L16 18l2.1-.6L19 15z" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function StarIcon({ className = iconBase }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 2l2.9 6.1 6.7 .9-4.9 4.6 1.2 6.7L12 17.8 6.1 20.3l1.2-6.7L2.4 9l6.7-.9L12 2z" />
+    </svg>
+  );
+}
+
+function TableIcon({ className = 'w-4 h-4 text-secondary' }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 10h18M9 4v16" />
+    </svg>
+  );
+}
+
+function ArrowRightIcon({ className = iconBase }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+      <path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function LayersIcon({ className = 'w-5 h-5' }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+      <path d="M12 3l9 5-9 5-9-5 9-5z" strokeLinejoin="round" />
+      <path d="M3 13l9 5 9-5M3 18l9 5 9-5" strokeLinejoin="round" strokeLinecap="round" opacity="0.6" />
+    </svg>
+  );
+}
+
+function PlayIcon({ className = 'w-5 h-5' }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M10 8.5l6 3.5-6 3.5v-7z" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function ShieldIcon({ className = 'w-5 h-5' }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+      <path d="M12 3l7 3v5c0 4.5-3 7.5-7 10-4-2.5-7-5.5-7-10V6l7-3z" strokeLinejoin="round" />
+      <path d="M9 12l2 2 4-4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function CodeIcon({ className = 'w-5 h-5' }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
+      <path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13 5l-2 14" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/* ---------------------------------- Data ---------------------------------- */
 interface TemplateItem {
   title: string;
   subtitle: string;
@@ -59,11 +155,7 @@ const TEMPLATES: TemplateItem[] = [
   },
 ];
 
-const FEATURED_AESTHETICS: Array<{
-  id: DesignPresetId;
-  label: string;
-  tag: string;
-}> = [
+const FEATURED_AESTHETICS: Array<{ id: DesignPresetId; label: string; tag: string }> = [
   { id: 'framer', label: 'Framer Kinetic', tag: 'Motion & Bento' },
   { id: 'webflow', label: 'Webflow Editorial', tag: 'Structured SaaS' },
   { id: 'obsidian', label: 'Obsidian DevTool', tag: 'Dark Precision' },
@@ -102,6 +194,48 @@ const STARTER_PROMPTS: Array<{
   },
 ];
 
+const PRINCIPLES: Array<{ icon: ReactNode; title: string; description: string }> = [
+  {
+    icon: <LayersIcon />,
+    title: 'Compose, don’t rebuild',
+    description: 'Wire any combination of open-source repos onto one canvas and preview them as a single app.',
+  },
+  {
+    icon: <PlayIcon />,
+    title: 'Runs in the browser',
+    description: 'WebContainers boot Vite + React + Tailwind client-side. No servers, no installs, no cold starts.',
+  },
+  {
+    icon: <ShieldIcon />,
+    title: 'Your keys stay local',
+    description: 'GitHub tokens and AI keys live in localStorage and never touch a RepoStitch backend.',
+  },
+  {
+    icon: <CodeIcon />,
+    title: 'Open source, open design',
+    description: 'MIT licensed, with an in-repo living style guide. Fork the tokens, not just the code.',
+  },
+];
+
+const STEPS = [
+  {
+    step: '01',
+    title: 'Paste repos or a prompt',
+    description: 'Drop GitHub URLs, import a sheet, or describe the product you want to build.',
+  },
+  {
+    step: '02',
+    title: 'Pick an aesthetic',
+    description: 'Choose from Framer Kinetic, Webflow Editorial, Obsidian DevTool, or Dark-Ops Telemetry.',
+  },
+  {
+    step: '03',
+    title: 'Preview & export',
+    description: 'Run the stitched frontend live in the browser, then share a link or export a standalone zip.',
+  },
+];
+
+/* ---------------------------------- Page ---------------------------------- */
 export function LandingPage() {
   const navigate = useNavigate();
   const {
@@ -118,6 +252,7 @@ export function LandingPage() {
     openGeminiModal,
     openImportSheetModal,
     hydrateGitHubSession,
+    restoreFromShareHashOrStorage,
   } = useStitchStore();
 
   const [inputValue, setInputValue] = useState('');
@@ -130,7 +265,12 @@ export function LandingPage() {
 
   useEffect(() => {
     void hydrateGitHubSession();
-  }, [hydrateGitHubSession]);
+    if (typeof window !== 'undefined' && window.location.hash.startsWith('#s=')) {
+      void restoreFromShareHashOrStorage().then((restored) => {
+        if (restored) navigate('/workspace');
+      });
+    }
+  }, [hydrateGitHubSession, restoreFromShareHashOrStorage, navigate]);
 
   const resolveFinalRepos = () => {
     let finalRepos = [...landingRepos];
@@ -218,25 +358,27 @@ export function LandingPage() {
   }, [previewRepos, promptInput, selectedPreset, previewSurface, llmProvider]);
 
   return (
-    <div className="min-h-screen relative overflow-x-hidden dot-grid-bg flex flex-col bg-background text-on-background">
-      {/* Subtle ambient top glow */}
+    <div className="min-h-screen relative overflow-x-clip dot-grid-bg flex flex-col bg-background text-on-background">
+      <SkipLink />
+      {/* Ambient glows */}
       <div
-        className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[900px] h-[380px] rounded-full bg-primary/15 blur-[120px]"
+        className="pointer-events-none absolute top-0 left-1/2 -translate-x-1/2 w-[700px] h-[300px] rounded-full bg-primary/10 blur-[100px]"
         aria-hidden="true"
       />
       <div
-        className="pointer-events-none absolute top-28 left-1/2 -translate-x-1/3 w-[520px] h-[260px] rounded-full bg-secondary/10 blur-[110px]"
+        className="pointer-events-none absolute top-20 left-1/3 -translate-x-1/3 w-[440px] h-[220px] rounded-full bg-secondary/8 blur-[90px]"
         aria-hidden="true"
       />
 
-      {/* 1. Top Navbar */}
+      {/* 1. Top navbar */}
       <header className="sticky top-0 z-30 border-b border-outline bg-background/80 backdrop-blur-md">
-        <div className="max-w-[1200px] mx-auto px-gutter-lg h-16 flex items-center justify-between gap-gutter-md">
+        <Container className="h-16 flex items-center justify-between gap-gutter-md">
           <Link
             to="/"
-            className="inline-flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
+            className="inline-flex items-center gap-2.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-background"
+            aria-label="RepoStitch home"
           >
-            <span className="w-8 h-8 rounded bg-surface border border-outline-strong flex items-center justify-center shadow-[0_0_16px_rgba(139,92,246,0.28)]">
+            <span className="w-8 h-8 rounded-sm bg-surface border border-outline-strong flex items-center justify-center shadow-[0_0_16px_rgba(139,92,246,0.2)]">
               <RepoStitchLogo size={18} />
             </span>
             <span className="font-headline text-title-md text-on-background tracking-tight">
@@ -244,399 +386,427 @@ export function LandingPage() {
             </span>
           </Link>
 
-          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-gutter-lg">
+          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-gutter-md lg:gap-gutter-lg">
             <a
               href="#templates"
-              className="font-label text-label-lg text-on-surface-muted hover:text-on-background transition-colors duration-state-change ease-state-change"
+              className="font-label text-label-lg text-on-surface-muted hover:text-on-background transition-colors whitespace-nowrap"
             >
-              Explore Remixes
+              Explore remixes
             </a>
             <a
               href="#preview"
-              className="font-label text-label-lg text-on-surface-muted hover:text-on-background transition-colors duration-state-change ease-state-change"
+              className="font-label text-label-lg text-on-surface-muted hover:text-on-background transition-colors whitespace-nowrap"
             >
-              Docs
+              Live preview
             </a>
-            <span
-              role="status"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface border border-outline font-mono text-mono-sm text-on-surface tabular-nums"
+            <Link
+              to="/design"
+              className="font-label text-label-lg text-on-surface-muted hover:text-on-background transition-colors whitespace-nowrap"
             >
-              <span
-                className="material-symbols-outlined text-[14px] text-warning"
-                style={{ fontVariationSettings: "'FILL' 1" }}
-                aria-hidden="true"
-              >
-                star
-              </span>
-              <span>GitHub Stars 4.2k</span>
+              Design system
+            </Link>
+            <span className="hidden xl:inline-flex">
+              <Badge variant="numeric" className="whitespace-nowrap" icon={<StarIcon className="w-3.5 h-3.5 text-warning" />}>
+                4.2k stars
+              </Badge>
             </span>
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
+            <Button
+              variant="outline"
+              size="sm"
               onClick={openGeminiModal}
-              title="Configure OpenRouter (Nemotron) or Google Gemini API Key"
-              className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded bg-surface text-on-surface border border-outline font-mono text-mono-sm transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
+              title="Configure OpenRouter (Nemotron) or Google Gemini API key"
+              startIcon={<StatusDot tone={hasActiveAiKey ? 'success' : 'neutral'} />}
             >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${hasActiveAiKey ? 'bg-success' : 'bg-on-surface-muted'}`}
-                aria-hidden="true"
-              />
               <span className="hidden sm:inline">
-                {llmProvider === 'openrouter' ? 'OpenRouter' : 'AI Key'}
+                {llmProvider === 'openrouter' ? 'OpenRouter' : 'AI key'}
               </span>
-            </button>
+            </Button>
 
-            <button
-              type="button"
+            <Button
+              variant="outline"
+              size="sm"
               onClick={openGitHubModal}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded bg-surface text-on-surface border border-outline font-label text-label-lg transition-colors duration-state-change ease-state-change hover:border-primary hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              startIcon={
+                githubUser ? (
+                  <img src={githubUser.avatarUrl} alt="" className="w-4 h-4 rounded-full" />
+                ) : (
+                  <GitHubIcon className="w-4 h-4 text-on-surface" />
+                )
+              }
             >
-              {githubUser ? (
-                <img
-                  src={githubUser.avatarUrl}
-                  alt={githubUser.login}
-                  className="w-4 h-4 rounded-full shrink-0"
-                />
-              ) : (
-                <GitHubIcon className="w-4 h-4 text-on-surface shrink-0" />
-              )}
-              <span>{githubUser ? `@${githubUser.login}` : 'Connect GitHub'}</span>
-            </button>
+              {githubUser ? `@${githubUser.login}` : 'Connect GitHub'}
+            </Button>
           </div>
-        </div>
+        </Container>
       </header>
 
-      <main className="flex-1 relative z-10">
-        {/* 2. Hero Section + 3. Interactive Studio Entry Bar */}
-        <section className="max-w-[1200px] mx-auto px-gutter-lg pt-12 pb-8 flex flex-col items-center text-center gap-gutter-md framer-reveal">
-          <div className="flex flex-col items-center gap-gutter-sm max-w-3xl">
-            <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-outline-strong font-mono text-mono-sm text-secondary">
-              <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse" aria-hidden="true" />
-              <span>Framer Motion + Webflow Bento + Multi-Repo WebContainers</span>
-            </span>
-            <h1 className="font-display text-display-lg-mobile md:text-display-lg text-on-background text-balance">
-              Stitch Open-Source Repos into One Live Frontend.
-            </h1>
-            <p className="font-body text-body-lg text-on-surface-muted text-pretty max-w-2xl">
-              Describe what you want to build or paste GitHub repos/Sheets, pick a visual aesthetic, and preview the live `.com` product immediately.
-            </p>
-          </div>
+      <main id="main-content" tabIndex={-1} className="flex-1 relative z-10 focus:outline-none">
+        {/* 2. Hero + studio entry bar */}
+        <section className="pt-14 pb-8">
+          <Container className="flex flex-col gap-gutter-lg">
+            <div className="flex flex-col items-center gap-gutter-sm text-center max-w-2xl">
+              <Badge variant="outline" tone="secondary" icon={<StatusDot tone="secondary" pulse />}>
+                Framer Motion · Webflow Bento · Multi-repo WebContainers
+              </Badge>
+              <Display>
+                Stitch open-source repos into one live frontend.
+              </Display>
+              <Body className="text-body-lg max-w-xl text-pretty">
+                Describe what you want to build or paste GitHub repos and sheets, pick a visual
+                aesthetic, and preview the live product immediately — no backend setup.
+              </Body>
+            </div>
 
-          {/* 3. Interactive Multi-Repo + Prompt + Aesthetic Builder Card */}
-          <div className="w-full max-w-4xl relative mt-1">
-            <div
-              className="pointer-events-none absolute -inset-0.5 rounded-md bg-gradient-to-r from-primary/40 via-secondary/30 to-primary/40 blur-md opacity-75"
-              aria-hidden="true"
-            />
-
-            <div className="relative rounded-md bg-surface/95 backdrop-blur-md border border-outline-strong p-3 flex flex-col gap-2.5 shadow-[0_0_40px_rgba(139,92,246,0.16)] text-left">
-              {/* Row 1: Quick Product Prompt */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 px-2 py-1.5 rounded bg-background/70 border border-outline">
-                <span className="material-symbols-outlined text-[18px] text-primary shrink-0 hidden sm:inline" aria-hidden="true">
-                  auto_awesome
-                </span>
-                <input
-                  id="quick-product-prompt"
-                  type="text"
-                  value={promptInput}
-                  onChange={(e) => setPromptInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && promptInput.trim()) {
-                      e.preventDefault();
-                      handleLaunchWorkspace(true);
-                    }
-                  }}
-                  aria-label="Describe what product you want to build"
-                  placeholder="Describe your product idea (e.g., AI agent studio, SaaS billing portal, creator tool)..."
-                  className="flex-1 min-w-0 bg-transparent border-none text-on-surface placeholder-on-surface-muted font-body text-body-md focus:ring-0 focus:outline-none py-0.5"
-                />
-                <div className="flex flex-wrap items-center gap-1 shrink-0">
-                  {STARTER_PROMPTS.map((sp) => (
-                    <button
-                      key={sp.label}
-                      type="button"
-                      onClick={() => {
-                        setPromptInput(sp.prompt);
-                        setLandingRepos(sp.repos);
-                        setSelectedPreset(sp.presetId);
-                      }}
-                      className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-[10px] text-on-surface-muted hover:text-on-surface hover:border-secondary transition-colors"
-                    >
-                      {sp.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Row 2: GitHub Repo Chips + Sheet Import + Actions */}
-              <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5">
-                <div className="flex-1 flex flex-wrap items-center gap-2 px-2 py-1 rounded bg-background/50 border border-outline/70">
-                  {landingRepos.map((slug, idx) => {
-                    const dotColor = idx % 2 === 0 ? 'bg-primary' : 'bg-secondary';
-                    return (
-                      <span
-                        key={slug}
-                        className="inline-flex items-center gap-2 pl-2.5 pr-1.5 py-1 rounded bg-surface-elevated text-on-surface border border-outline-strong font-mono text-mono-md"
-                      >
-                        <span className={`w-2 h-2 rounded-full ${dotColor} shrink-0`} aria-hidden="true" />
-                        <span>{slug}</span>
-                        <button
-                          type="button"
-                          aria-label={`Remove ${slug}`}
-                          onClick={() => removeLandingRepo(slug)}
-                          className="inline-flex items-center justify-center w-5 h-5 rounded-sm text-on-surface-muted hover:text-on-surface hover:bg-surface transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                        >
-                          <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
-                            close
-                          </span>
-                        </button>
-                      </span>
-                    );
-                  })}
-
-                  <input
-                    id="repo-url-input"
-                    type="text"
-                    value={inputValue}
-                    onChange={(e) => setInputValue(e.target.value)}
-                    onKeyDown={handleKeyDown}
-                    aria-label="Paste GitHub repository URL"
-                    placeholder="Paste github.com/owner/repo and press Enter..."
-                    className="flex-1 min-w-[180px] bg-transparent border-none text-on-surface placeholder-on-surface-muted font-mono text-mono-md focus:ring-0 focus:outline-none px-1 py-1"
-                  />
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={openImportSheetModal}
-                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded bg-surface-elevated text-on-surface border border-outline-strong font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-secondary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shrink-0"
-                    title="Extract repos & URLs from Google Sheet, CSV, or bulk notes"
-                  >
-                    <span className="material-symbols-outlined text-[16px] text-secondary" aria-hidden="true">
-                      table_view
+            {/* Studio entry bar */}
+            <div className="w-full max-w-4xl relative mt-4 text-left">
+              <div className="relative rounded-lg bg-surface/80 backdrop-blur-md border border-outline-strong p-3 shadow-[0_0_40px_rgba(0,0,0,0.35)]">
+                {/* Row 1: prompt */}
+                <div className="flex flex-col gap-2 px-2 py-2 rounded bg-background/60 border border-outline">
+                  <div className="flex items-center gap-2">
+                    <span className="hidden sm:inline text-primary shrink-0" aria-hidden="true">
+                      <SparklesIcon className="w-[18px] h-[18px]" />
                     </span>
-                    <span>Import Sheet</span>
-                  </button>
+                    <input
+                      id="quick-product-prompt"
+                      type="text"
+                      value={promptInput}
+                      onChange={(e) => setPromptInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && promptInput.trim()) {
+                          e.preventDefault();
+                          handleLaunchWorkspace(true);
+                        }
+                      }}
+                      aria-label="Describe what product you want to build"
+                      placeholder="Describe your product idea (e.g., AI agent studio, SaaS billing portal, creator tool)…"
+                      className="flex-1 min-w-0 bg-transparent border-none text-on-surface placeholder-on-surface-muted font-body text-body-md focus:ring-0 focus:outline-none py-0.5"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-muted mr-0.5">
+                      Try
+                    </span>
+                    {STARTER_PROMPTS.map((sp) => (
+                      <Chip
+                        key={sp.label}
+                        variant="action"
+                        dot="none"
+                        onClick={() => {
+                          setPromptInput(sp.prompt);
+                          setLandingRepos(sp.repos);
+                          setSelectedPreset(sp.presetId);
+                        }}
+                      >
+                        {sp.label}
+                      </Chip>
+                    ))}
+                  </div>
+                </div>
 
-                  <button
-                    type="button"
-                    onClick={() => handleLaunchWorkspace(false)}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded bg-surface-elevated text-on-surface border border-outline-strong font-label text-label-md hover:border-primary transition-colors shrink-0"
-                  >
-                    <span>Open Canvas</span>
-                  </button>
+                {/* Row 2: repos + actions */}
+                <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2.5 pt-2 border-t border-outline/60">
+                  <div className="flex-1 flex flex-wrap items-center gap-2 px-2 py-1 rounded bg-background/40 border border-outline/60">
+                    {landingRepos.map((slug, idx) => (
+                      <Chip
+                        key={slug}
+                        variant="repo"
+                        dot={idx % 2 === 0 ? 'primary' : 'secondary'}
+                        onRemove={() => removeLandingRepo(slug)}
+                        removeLabel={`Remove ${slug}`}
+                        icon={null}
+                      >
+                        {slug}
+                      </Chip>
+                    ))}
+                    <BareInput
+                      id="repo-url-input"
+                      value={inputValue}
+                      onChange={(e) => setInputValue(e.target.value)}
+                      onKeyDown={handleKeyDown}
+                      aria-label="Paste a GitHub repository URL"
+                      placeholder="Paste github.com/owner/repo and press Enter…"
+                    />
+                  </div>
 
-                  <button
-                    id="launch-canvas-btn"
-                    type="button"
-                    onClick={() => handleLaunchWorkspace(true)}
-                    className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded bg-gradient-to-r from-primary to-secondary text-on-primary font-label text-label-lg transition-opacity duration-state-change ease-state-change hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary shadow-[0_0_24px_rgba(139,92,246,0.45)] shrink-0"
-                  >
-                    <span>Generate &amp; Preview →</span>
-                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <Button
+                      variant="secondary"
+                      size="md"
+                      onClick={openImportSheetModal}
+                      startIcon={<TableIcon />}
+                      title="Extract repos & URLs from Google Sheets, CSV, or bulk notes"
+                    >
+                      Import sheet
+                    </Button>
+                    <Button variant="outline" size="md" onClick={() => handleLaunchWorkspace(false)}>
+                      Open canvas
+                    </Button>
+                    <Button
+                      id="launch-canvas-btn"
+                      variant="primary"
+                      size="md"
+                      onClick={() => handleLaunchWorkspace(true)}
+                      endIcon={<ArrowRightIcon />}
+                    >
+                      Generate &amp; preview
+                    </Button>
+                  </div>
+                </div>
+
+                {/* Row 3: aesthetic picker */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-outline/60">
+                  <span className="font-mono text-[11px] text-on-surface-muted">Visual aesthetic</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {FEATURED_AESTHETICS.map((aes) => {
+                      const preset = DESIGN_PRESETS[aes.id];
+                      return (
+                        <Chip
+                          key={aes.id}
+                          variant="filter"
+                          dot="none"
+                          active={selectedPreset === aes.id}
+                          onClick={() => setSelectedPreset(aes.id)}
+                          aria-pressed={selectedPreset === aes.id}
+                        >
+                          <span className="inline-flex items-center gap-0.5 mr-1.5" aria-hidden="true">
+                            <span
+                              className="w-2 h-2 rounded-full border border-white/20"
+                              style={{ backgroundColor: preset.swatchColors[1] }}
+                            />
+                            <span
+                              className="w-2 h-2 rounded-full border border-white/20"
+                              style={{ backgroundColor: preset.swatchColors[2] }}
+                            />
+                          </span>
+                          {aes.label}
+                          <span className="opacity-70 hidden sm:inline">· {aes.tag}</span>
+                        </Chip>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
+            </div>
+          </Container>
+        </section>
 
-              {/* Row 3: Visual Aesthetic Picker */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-outline/70">
-                <span className="font-mono text-[11px] text-on-surface-muted">
-                  Visual Aesthetic:
-                </span>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {FEATURED_AESTHETICS.map((aes) => {
-                    const preset = DESIGN_PRESETS[aes.id];
-                    const active = selectedPreset === aes.id;
-                    return (
+        {/* 3. Live preview */}
+        <Section id="preview" className="pt-0 pb-20">
+          <Container>
+            <div className="rounded-lg border border-outline-strong overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.6)]">
+              {/* Window chrome */}
+              <div className="px-gutter-md py-2.5 border-b border-outline bg-surface-muted flex flex-wrap items-center justify-between gap-gutter-md">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-outline-strong" aria-hidden="true" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-outline-strong" aria-hidden="true" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-outline-strong" aria-hidden="true" />
+                  <Mono className="ml-2 text-mono-sm">
+                    Live sandbox · {DESIGN_PRESETS[selectedPreset].name}
+                  </Mono>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center p-0.5 rounded bg-surface border border-outline" role="tablist" aria-label="Preview surface">
+                    {(
+                      [
+                        { key: 'landing', label: 'Landing' },
+                        { key: 'dashboard', label: 'Dashboard' },
+                        { key: 'mobile', label: 'Mobile' },
+                      ] as const
+                    ).map((s) => (
                       <button
-                        key={aes.id}
+                        key={s.key}
                         type="button"
-                        onClick={() => setSelectedPreset(aes.id)}
-                        className={`inline-flex items-center gap-2 px-2.5 py-1 rounded-full border font-mono text-[11px] transition-all ${
-                          active
-                            ? 'bg-primary-soft border-primary text-on-primary-soft shadow-[0_0_14px_rgba(139,92,246,0.28)]'
-                            : 'bg-background/60 border-outline text-on-surface-muted hover:text-on-surface hover:border-outline-strong'
+                        role="tab"
+                        aria-selected={previewSurface === s.key}
+                        onClick={() => setPreviewSurface(s.key)}
+                        className={`px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
+                          previewSurface === s.key
+                            ? 'bg-primary text-on-primary'
+                            : 'text-on-surface-muted hover:text-on-surface'
                         }`}
                       >
-                        <span className="inline-flex items-center gap-0.5" aria-hidden="true">
-                          <span
-                            className="w-2 h-2 rounded-full border border-white/20"
-                            style={{ backgroundColor: preset.swatchColors[1] }}
-                          />
-                          <span
-                            className="w-2 h-2 rounded-full border border-white/20"
-                            style={{ backgroundColor: preset.swatchColors[2] }}
-                          />
-                        </span>
-                        <span>{aes.label}</span>
-                        <span className="opacity-70 hidden sm:inline">· {aes.tag}</span>
+                        {s.label}
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 4. Live Interactive First-Screen Preview */}
-        <section id="preview" className="max-w-[1200px] mx-auto px-gutter-lg pt-2 pb-16 framer-reveal">
-          <div className="rounded-lg bg-surface/90 backdrop-blur-md border border-outline-strong overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.65),0_0_48px_rgba(6,182,212,0.12)]">
-            {/* Window Top Chrome */}
-            <div className="px-gutter-md py-2.5 border-b border-outline bg-surface-muted flex flex-wrap items-center justify-between gap-gutter-md">
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-outline-strong" aria-hidden="true" />
-                <span className="w-2.5 h-2.5 rounded-full bg-outline-strong" aria-hidden="true" />
-                <span className="w-2.5 h-2.5 rounded-full bg-outline-strong" aria-hidden="true" />
-                <span className="ml-2 font-mono text-mono-sm text-on-surface-muted">
-                  Live Interactive Sandbox · {DESIGN_PRESETS[selectedPreset].name}
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <div className="flex items-center p-0.5 rounded bg-surface border border-outline">
-                  {(
-                    [
-                      { key: 'landing', label: 'Landing' },
-                      { key: 'dashboard', label: 'Dashboard' },
-                      { key: 'mobile', label: 'Mobile' },
-                    ] as const
-                  ).map((s) => (
-                    <button
-                      key={s.key}
-                      type="button"
-                      onClick={() => setPreviewSurface(s.key)}
-                      className={`px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
-                        previewSurface === s.key
-                          ? 'bg-primary text-on-primary'
-                          : 'text-on-surface-muted hover:text-on-surface'
-                      }`}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
-                <span className="font-mono text-mono-sm text-secondary hidden sm:inline">
-                  {previewRepos.length} Repos Linked
-                </span>
-              </div>
-            </div>
-
-            {/* Interactive Node Graph + Live Embedded UI */}
-            <div className="canvas-dot-grid p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch relative text-left">
-              <div className="lg:col-span-4 flex flex-col justify-center gap-3 relative z-10">
-                {previewRepos.slice(0, 3).map((repo, idx) => (
-                  <article
-                    key={repo.id}
-                    className="framer-card-hover p-3.5 rounded-md bg-surface/95 border border-outline-strong flex flex-col gap-1.5 relative shadow-[0_0_20px_rgba(139,92,246,0.1)]"
-                  >
-                    <header className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span
-                          className={`w-2 h-2 rounded-full shrink-0 ${idx % 2 === 0 ? 'bg-primary' : 'bg-secondary'}`}
-                          aria-hidden="true"
-                        />
-                        <h3 className="font-mono text-mono-md text-on-surface truncate">{repo.slug}</h3>
-                      </div>
-                      <span className="font-mono text-[10px] text-secondary shrink-0">
-                        {repo.framework}
-                      </span>
-                    </header>
-                    <p className="text-body-md text-on-surface-muted line-clamp-2">
-                      {repo.description}
-                    </p>
-                  </article>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => handleLaunchWorkspace(true)}
-                  className="mt-1 px-4 py-2 rounded bg-surface-elevated border border-outline-strong font-mono text-mono-sm text-secondary hover:border-secondary transition-colors text-center"
-                >
-                  Open Full Studio + Swarm Replay →
-                </button>
-              </div>
-
-              {/* Right Column: Real Interactive Live Preview Iframe */}
-              <div className="lg:col-span-8 rounded-md bg-background border border-outline-strong overflow-hidden flex flex-col min-h-[420px]">
-                <iframe
-                  key={`${selectedPreset}-${previewSurface}-${previewRepos.map((r) => r.slug).join(',')}-${promptInput}`}
-                  srcDoc={liveLandingPreviewHtml}
-                  title="RepoStitch First-Screen Interactive Preview"
-                  sandbox="allow-scripts allow-forms allow-modals"
-                  className="w-full h-full flex-1 border-0 bg-background min-h-[420px]"
-                />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 5. Quick Templates Row */}
-        <section id="templates" className="max-w-[1200px] mx-auto px-gutter-lg pb-20">
-          <div className="flex items-center justify-between mb-gutter-lg">
-            <h2 className="font-headline text-headline-md text-on-background">
-              Popular Multi-Repo Stitches
-            </h2>
-            <span className="font-mono text-mono-sm text-on-surface-muted">Instant browser templates</span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg items-stretch">
-            {TEMPLATES.map((tpl) => (
-              <article
-                key={tpl.title}
-                className="framer-card-hover h-full p-5 rounded-md bg-surface/85 border border-outline flex flex-col justify-between gap-4 hover:border-outline-strong"
-              >
-                <header className="flex flex-col gap-1.5">
-                  <h3 className="font-headline text-title-md text-on-surface">{tpl.title}</h3>
-                  <p
-                    className={`font-mono text-mono-sm ${
-                      tpl.subtitleAccent === 'secondary' ? 'text-secondary' : 'text-on-primary-soft'
-                    }`}
-                  >
-                    {tpl.subtitle}
-                  </p>
-                </header>
-                <p className="text-body-md text-on-surface-muted">{tpl.description}</p>
-                <footer className="flex items-center justify-between pt-3 border-t border-outline">
-                  <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
-                    {tpl.meta}
+                    ))}
+                  </div>
+                  <span className="font-mono text-mono-sm text-secondary hidden sm:inline">
+                    {previewRepos.length} repos linked
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => handleLoadTemplate(tpl)}
-                    className="inline-flex items-center justify-center px-3 py-1.5 rounded bg-surface-elevated text-on-surface border border-outline font-label text-label-md hover:border-primary transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                </div>
+              </div>
+
+              {/* Canvas + embedded UI */}
+              <div className="canvas-dot-grid p-4 lg:p-6 grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch relative text-left">
+                <div className="lg:col-span-4 flex flex-col justify-center gap-3 relative z-10">
+                  {previewRepos.slice(0, 3).map((repo, idx) => (
+                    <Card
+                      key={repo.id}
+                      variant="elevated"
+                      padding="sm"
+                      className="p-3.5 shadow-[0_0_20px_rgba(139,92,246,0.08)]"
+                    >
+                      <CardHeader>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${idx % 2 === 0 ? 'bg-primary' : 'bg-secondary'}`}
+                            aria-hidden="true"
+                          />
+                          <h3 className="font-mono text-mono-md text-on-surface truncate">{repo.slug}</h3>
+                        </div>
+                        <span className="font-mono text-[10px] text-secondary shrink-0">{repo.framework}</span>
+                      </CardHeader>
+                      <CardDescription lines={2} className="mt-1.5">
+                        {repo.description}
+                      </CardDescription>
+                    </Card>
+                  ))}
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    fullWidth
+                    onClick={() => handleLaunchWorkspace(true)}
+                    className="mt-2"
+                    endIcon={<ArrowRightIcon />}
                   >
-                    <span>Remix</span>
-                  </button>
-                </footer>
-              </article>
-            ))}
-          </div>
-        </section>
+                    Open full studio
+                  </Button>
+                </div>
+
+                {/* Live iframe preview */}
+                <div className="lg:col-span-8 rounded-md bg-background border border-outline-strong overflow-hidden flex flex-col min-h-[420px]">
+                  <iframe
+                    key={`${selectedPreset}-${previewSurface}-${previewRepos.map((r) => r.slug).join(',')}-${promptInput}`}
+                    srcDoc={liveLandingPreviewHtml}
+                    title="RepoStitch interactive preview"
+                    sandbox="allow-scripts allow-forms allow-modals"
+                    className="w-full h-full flex-1 border-0 bg-background min-h-[420px]"
+                  />
+                </div>
+              </div>
+            </div>
+          </Container>
+        </Section>
+
+        {/* 4. Open design principles */}
+        <Section className="pt-0 pb-20">
+          <Container>
+            <SectionHeader
+              eyebrow="Why RepoStitch"
+              title="Built in the open, from tokens to runtime."
+              description="A landing page you can inspect, a design system you can fork, and a runtime that ships entirely in the browser."
+            />
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-gutter-md">
+              {PRINCIPLES.map((p) => (
+                <Card key={p.title} variant="minimal" padding="lg" className="flex flex-col gap-3">
+                  <span className="inline-flex items-center justify-center w-10 h-10 rounded-sm bg-surface border border-outline-strong text-primary">
+                    {p.icon}
+                  </span>
+                  <Title className="text-title-md text-on-surface">{p.title}</Title>
+                  <Body>{p.description}</Body>
+                </Card>
+              ))}
+            </div>
+          </Container>
+        </Section>
+
+        {/* 5. How it works */}
+        <Section className="pt-0 pb-20">
+          <Container>
+            <SectionHeader eyebrow="How it works" title="Three steps from repo to running app." />
+            <ol className="grid grid-cols-1 md:grid-cols-3 gap-gutter-md">
+              {STEPS.map((s) => (
+                <li key={s.step}>
+                  <Card variant="action" padding="lg" className="h-full gap-3">
+                    <span className="font-mono text-mono-sm text-secondary">{s.step}</span>
+                    <Title className="text-title-md text-on-surface">{s.title}</Title>
+                    <Body>{s.description}</Body>
+                  </Card>
+                </li>
+              ))}
+            </ol>
+          </Container>
+        </Section>
+
+        {/* 6. Templates */}
+        <Section id="templates" className="pt-0 pb-20">
+          <Container>
+            <SectionHeader
+              title="Popular multi-repo stitches"
+              description="Instant browser templates. Remix one to prefill the studio."
+              action={<Mono>Updated weekly</Mono>}
+            />
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg items-stretch">
+              {TEMPLATES.map((tpl) => (
+                <Card
+                  key={tpl.title}
+                  variant="action"
+                  padding="lg"
+                  className="h-full justify-between gap-4"
+                  footer={
+                    <CardFooter>
+                      <Mono className="tabular-nums">{tpl.meta}</Mono>
+                      <Button variant="outline" size="sm" onClick={() => handleLoadTemplate(tpl)}>
+                        Remix
+                      </Button>
+                    </CardFooter>
+                  }
+                >
+                  <header className="flex flex-col gap-1.5">
+                    <CardTitle size="md">{tpl.title}</CardTitle>
+                    <CardSubtitle accent={tpl.subtitleAccent}>{tpl.subtitle}</CardSubtitle>
+                  </header>
+                  <CardDescription className="mt-2">{tpl.description}</CardDescription>
+                </Card>
+              ))}
+            </div>
+          </Container>
+        </Section>
+
+        {/* 7. CTA band */}
+        <Section className="pt-0 pb-20">
+          <Container>
+            <div className="relative rounded-lg border border-outline-strong bg-surface/80 overflow-hidden p-8 lg:p-12 text-center flex flex-col items-center gap-gutter-md">
+              <Headline className="relative">
+                Ship your next idea from other people’s code.
+              </Headline>
+              <Body className="relative text-body-lg max-w-xl">
+                MIT licensed and local-first. Paste a repo or describe a product — RepoStitch does the rest.
+              </Body>
+              <div className="relative flex flex-wrap items-center justify-center gap-2">
+                <Button variant="primary" size="lg" onClick={() => handleLaunchWorkspace(true)} endIcon={<ArrowRightIcon />}>
+                  Launch canvas
+                </Button>
+                <Button variant="outline" size="lg" onClick={openGitHubModal} startIcon={<GitHubIcon className="w-4 h-4" />}>
+                  Connect GitHub
+                </Button>
+              </div>
+            </div>
+          </Container>
+        </Section>
       </main>
 
-      {/* Minimal Footer */}
+      {/* Footer */}
       <footer className="border-t border-outline bg-background/90 relative z-10">
-        <div className="max-w-[1200px] mx-auto px-gutter-lg py-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <span className="font-mono text-mono-sm text-on-surface-muted">
-            RepoStitch · MIT Open Source
-          </span>
-          <div className="flex items-center gap-gutter-lg">
-            <a
-              href="#templates"
-              className="font-label text-label-md text-on-surface-muted hover:text-on-surface transition-colors duration-state-change ease-state-change"
-            >
+        <Container className="py-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex flex-col gap-1 items-center sm:items-start">
+            <span className="font-mono text-mono-sm text-on-surface-muted">RepoStitch · MIT Open Source</span>
+            <Mono className="text-[11px]">Built with React · Vite · Tailwind · WebContainers</Mono>
+          </div>
+          <nav aria-label="Footer" className="flex items-center gap-gutter-lg">
+            <a href="#templates" className="font-label text-label-md text-on-surface-muted hover:text-on-surface transition-colors">
               Templates
             </a>
-            <a
-              href="#preview"
-              className="font-label text-label-md text-on-surface-muted hover:text-on-surface transition-colors duration-state-change ease-state-change"
-            >
-              Architecture
+            <a href="#preview" className="font-label text-label-md text-on-surface-muted hover:text-on-surface transition-colors">
+              Preview
             </a>
-          </div>
-        </div>
+            <Link to="/design" className="font-label text-label-md text-on-surface-muted hover:text-on-surface transition-colors">
+              Design system
+            </Link>
+          </nav>
+        </Container>
       </footer>
 
       <ConnectGitHubModal />

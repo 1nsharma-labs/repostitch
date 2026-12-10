@@ -81,6 +81,8 @@ export interface RepoItem {
   framework: FrameworkType;
   architectureLayer: ArchitectureLayer;
   detectedStacks: string[];
+  licenseSpdx?: string | null;
+  licensePolicy?: 'permissive' | 'copyleft' | 'unlicensed';
   readmeSummary?: string;
   dossier?: RepoArchitectureDossier;
   accent: RepoAccent;
@@ -189,6 +191,10 @@ export interface RepoWiringFlow {
   targetLayer: string;
   ownership: string;
   dataFlow: string;
+  reuseMethod?: string;
+  cliCommand?: string;
+  dddLayer?: string;
+  licenseNote?: string;
 }
 
 export interface LiveProjectArchitecture {

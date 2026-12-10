@@ -132,6 +132,23 @@ interface GitHubRepoApiResponse {
   language: string | null;
   html_url: string;
   topics?: string[];
+  license?: { spdx_id?: string | null; name?: string | null } | null;
+}
+
+function classifyLicensePolicy(
+  spdxRaw?: string | null
+): { licenseSpdx: string | null; licensePolicy: 'permissive' | 'copyleft' | 'unlicensed' } {
+  const spdx = spdxRaw?.trim() || null;
+  if (!spdx || spdx.toUpperCase() === 'NOASSERTION') {
+    return { licenseSpdx: null, licensePolicy: 'unlicensed' };
+  }
+  if (/^(MIT|Apache-2\.0|ISC|BSD-2-Clause|BSD-3-Clause|Unlicense|CC0-1\.0|MPL-2\.0)/i.test(spdx)) {
+    return { licenseSpdx: spdx, licensePolicy: 'permissive' };
+  }
+  if (/GPL|AGPL/i.test(spdx)) {
+    return { licenseSpdx: spdx, licensePolicy: 'copyleft' };
+  }
+  return { licenseSpdx: spdx, licensePolicy: 'permissive' };
 }
 
 interface GitHubTreeItem {
@@ -380,6 +397,9 @@ export async function fetchGitHubRepo(
   });
 
   const accent: RepoAccent = options?.accent ?? options?.existing?.accent ?? 'primary';
+  const licenseMeta = classifyLicensePolicy(
+    repoJson.license?.spdx_id ?? repoJson.license?.name ?? null
+  );
 
   return {
     id: displaySlug,
@@ -396,6 +416,8 @@ export async function fetchGitHubRepo(
     framework: analysis.framework,
     architectureLayer: analysis.architectureLayer,
     detectedStacks: analysis.detectedStacks,
+    licenseSpdx: licenseMeta.licenseSpdx,
+    licensePolicy: licenseMeta.licensePolicy,
     readmeSummary: analysis.readmeSummary,
     dossier,
     accent,

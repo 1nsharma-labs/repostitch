@@ -18,9 +18,11 @@ export function ExportShareModal() {
     allowRemix,
     setAllowRemix,
     appendLog,
+    buildShareableUrl,
   } = useStitchStore();
 
   const [copiedLink, setCopiedLink] = useState(false);
+  const [generatedShareUrl, setGeneratedShareUrl] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
   if (!isExportModalOpen) return null;
@@ -30,15 +32,19 @@ export function ExportShareModal() {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || 'ai-canvas-mix';
-  const shareUrl = `repostitch.dev/run/${slugifiedTitle}`;
+  const shareUrl = generatedShareUrl || `repostitch.dev/run/${slugifiedTitle}`;
 
   const handleCopyLink = async () => {
+    const liveUrl = buildShareableUrl();
+    setGeneratedShareUrl(liveUrl);
     try {
-      await navigator.clipboard.writeText(`https://${shareUrl}`);
+      await navigator.clipboard.writeText(liveUrl);
     } catch {
       // Fallback silent if clipboard blocked
     }
     setCopiedLink(true);
+    setFeedbackMessage('Shareable workspace URL (#s=...) copied to clipboard');
+    appendLog('success', '✓ Generated shareable browser-state URL (#s=...)');
     setTimeout(() => setCopiedLink(false), 1800);
   };
 
@@ -144,9 +150,10 @@ export function ExportShareModal() {
       '## Project Structure & File Tree',
       ...liveArch.fileTree.map((n) => `- \`${n.path}\` (${n.ownerRepo}) — ${n.purpose}`),
       '',
-      '## Repo-to-Role Wiring',
+      '## Repo-to-Role Wiring, DDD & Git Reuse Strategy',
       ...liveArch.wiringFlows.map(
-        (w) => `- **${w.sourceRepo}** → \`${w.targetLayer}\`: ${w.ownership} (${w.dataFlow})`
+        (w) =>
+          `- **${w.sourceRepo}** → \`${w.dddLayer || w.targetLayer}\` (${w.reuseMethod || 'Subtree'}): ${w.ownership} — Flow: ${w.dataFlow}${w.cliCommand ? ` | CLI: \`${w.cliCommand}\`` : ''}${w.licenseNote ? ` | Rule: ${w.licenseNote}` : ''}`
       ),
       '',
       '## Environment Variables',
@@ -248,9 +255,11 @@ export function ExportShareModal() {
           {/* 1. Instant Live Link */}
           <section className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
-              <h2 className="font-label text-label-md text-on-surface">Instant Live Link</h2>
+              <h2 className="font-label text-label-md text-on-surface">
+                Shareable Zero-DB Workspace Link
+              </h2>
               <span className="font-mono text-mono-sm text-secondary">
-                Zero-setup WebContainer URL
+                Browser State (#s=...)
               </span>
             </div>
 
@@ -270,7 +279,7 @@ export function ExportShareModal() {
                 <span className="material-symbols-outlined text-[16px]" aria-hidden="true">
                   content_copy
                 </span>
-                <span>{copiedLink ? 'Copied!' : 'Copy Link'}</span>
+                <span>{copiedLink ? 'Copied!' : 'Generate Shareable Link'}</span>
               </button>
             </div>
 

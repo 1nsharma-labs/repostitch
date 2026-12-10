@@ -18,6 +18,41 @@ Docs Viewer, fuma-nama/fumadocs, MDX docs sidebar
 Auth Layer, better-auth/better-auth, Session & role switcher
 API Spec, https://petstore3.swagger.io/api/v3/openapi.json, OpenAPI schema reference`;
 
+const SHEET_STARTER_PACKS: Array<{
+  label: string;
+  badge: string;
+  csvText: string;
+}> = [
+  {
+    label: 'AI Agents & MCP',
+    badge: '6 repos',
+    csvText: `wrong-nebula/sculta, AI Agents / 3D MCP Engine
+RinDig/icm-architect, Context Engineering Skills
+openclaw/openclaw, Personal AI Assistant
+firecrawl/firecrawl, Web-to-LLM Markdown Crawler
+langgenius/dify, Agentic Workflow & RAG
+infiniflow/ragflow, Document RAG Engine`,
+  },
+  {
+    label: 'Local AI & Systems',
+    badge: '5 repos',
+    csvText: `magnitudedev/magnitude, Tiered VRAM-RAM-SSD Inference
+jesdga95/basalt, Single-File Inference Engine
+EL4CTEO/fast-anything, Rust AI Porting + MCP
+scanopy/scanopy, Network Topology Map
+xyc999-ai/go-bot, Go Self-Hosted Agent`,
+  },
+  {
+    label: 'Full-Stack & Security',
+    badge: '5 repos',
+    csvText: `shadcn-ui/ui, Accessible UI Primitives
+vercel/ai-chatbot, Next.js Streaming AI Shell
+open-webui/open-webui, Self-Hosted AI Web UI
+BigBodyCobain/Shadowbroker, OSINT + FastAPI Feeds
+BitterSecurity/Decepticon, Multi-Agent Security Sandbox`,
+  },
+];
+
 export function ImportSheetModal() {
   const {
     isImportSheetModalOpen,
@@ -184,6 +219,30 @@ export function ImportSheetModal() {
         </header>
 
         <div className="p-gutter-lg flex flex-col gap-5 overflow-y-auto">
+          {/* Curated Sheet Starter Packs */}
+          <div className="p-2.5 rounded bg-surface border border-outline flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-[11px] text-on-surface-muted">
+              Sheet Starter Packs:
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {SHEET_STARTER_PACKS.map((pack) => (
+                <button
+                  key={pack.label}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('bulk');
+                    setBulkText(pack.csvText);
+                    applyExtraction(pack.csvText);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface-elevated border border-outline font-mono text-[11px] text-on-surface hover:border-secondary transition-colors"
+                >
+                  <span>{pack.label}</span>
+                  <span className="text-secondary text-[10px]">({pack.badge})</span>
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Source Mode Tabs */}
           <div role="tablist" aria-label="Import source type" className="grid grid-cols-3 gap-1 p-1 rounded bg-surface border border-outline">
             {tabs.map((tab) => {

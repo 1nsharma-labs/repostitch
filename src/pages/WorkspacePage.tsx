@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { RepoStitchLogo } from '../components/Logo';
+import { SkipLink } from '../components/layout/SkipLink';
 import { RepoLibrarySidebar } from '../components/workspace/RepoLibrarySidebar';
 import { StitchCanvas } from '../components/workspace/StitchCanvas';
 import { LivePreviewPane } from '../components/workspace/LivePreviewPane';
@@ -34,6 +35,7 @@ export function WorkspacePage() {
     openBriefModal,
     hydrateGitHubSession,
     bootWebContainer,
+    restoreFromShareHashOrStorage,
   } = useStitchStore();
 
   const hasActiveAiKey =
@@ -41,8 +43,9 @@ export function WorkspacePage() {
 
   useEffect(() => {
     void hydrateGitHubSession();
+    void restoreFromShareHashOrStorage();
     void bootWebContainer();
-  }, [hydrateGitHubSession, bootWebContainer]);
+  }, [hydrateGitHubSession, restoreFromShareHashOrStorage, bootWebContainer]);
 
   const viewTabs: { key: ViewMode; label: string }[] = [
     { key: 'canvas', label: 'Canvas' },
@@ -52,6 +55,8 @@ export function WorkspacePage() {
 
   return (
     <div className="min-h-screen flex flex-col bg-background text-on-background">
+      <SkipLink />
+      <h1 className="sr-only">Stitch canvas</h1>
       {/* Top Toolbar (48px height) */}
       <header className="h-12 shrink-0 border-b border-outline bg-surface-muted px-gutter-md flex items-center justify-between gap-gutter-md z-30">
         {/* Left: App Logo, Editable Project Title, Browser Runtime Badge */}
@@ -203,7 +208,7 @@ export function WorkspacePage() {
       </header>
 
       {/* Main 3-Pane Workspace */}
-      <main className="flex-1 flex flex-col lg:flex-row min-h-0">
+      <main id="main-content" tabIndex={-1} className="flex-1 flex flex-col lg:flex-row min-h-0 focus:outline-none">
         {viewMode !== 'preview' && <RepoLibrarySidebar />}
 
         {viewMode !== 'preview' && (

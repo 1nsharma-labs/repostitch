@@ -153,30 +153,31 @@ function StitchCanvasInner() {
       onDragOver={handleDragOver}
       onDrop={handleDrop}
     >
-      <div className="flex-1 relative">
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onConnect={onConnect}
-          onViewportChange={onViewportChange}
-          fitView
-          fitViewOptions={{ padding: 0.2 }}
-          minZoom={0.4}
-          maxZoom={1.75}
-          proOptions={{ hideAttribution: true }}
-          className="bg-background"
-        >
-          <Background
-            variant={BackgroundVariant.Dots}
-            gap={20}
-            size={1}
-            color="rgba(161, 161, 170, 0.22)"
-          />
-        </ReactFlow>
+      <div className="flex-1 relative min-h-0">
+        <div className="absolute inset-0">
+          <ReactFlow
+            nodes={nodes}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onConnect={onConnect}
+            onViewportChange={onViewportChange}
+            fitView
+            fitViewOptions={{ padding: 0.2 }}
+            minZoom={0.4}
+            maxZoom={1.75}
+            className="bg-background w-full h-full"
+          >
+            <Background
+              variant={BackgroundVariant.Dots}
+              gap={20}
+              size={1}
+              color="rgba(161, 161, 170, 0.22)"
+            />
+          </ReactFlow>
+        </div>
       </div>
 
       {/* Inline Add Repo Popover */}

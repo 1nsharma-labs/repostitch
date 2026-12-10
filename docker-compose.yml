@@ -1,0 +1,47 @@
+# RepoStitch — self-hosted deployment
+#
+#   docker compose up -d --build
+#   open http://localhost:8080
+#
+# The app is fully static; no database or backend is required. WebContainers
+# need cross-origin isolation, which the bundled nginx config provides.
+
+services:
+  repostitch:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: repostitch:1.0.0
+    container_name: repostitch
+    restart: unless-stopped
+    ports:
+      - '8080:80'
+    environment:
+      # Optional: only meaningful if you add a backend adapter.
+      - REPOSTITCH_REGION=${REPOSTITCH_REGION:-us-east-1}
+      - TZ=${TZ:-UTC}
+    read_only: true
+    tmpfs:
+      - /var/cache/nginx
+      - /var/run
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+      - NET_BIND_SERVICE
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1/']
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'

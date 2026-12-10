@@ -1129,6 +1129,27 @@ export function buildLocalStitchHtml(params: {
         </div>
       </div>
 
+      <nav aria-label="App routes" style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;background:transparent;">
+        ${(
+          [
+            { key: 'landing', label: 'Overview' },
+            { key: 'dashboard', label: 'Workspace' },
+            { key: 'onboarding', label: 'Setup' },
+            { key: 'pricing', label: 'Pricing' },
+            { key: 'mobile', label: 'Mobile' },
+          ] as const
+        )
+          .map(
+            (route) => `
+        <button type="button" data-route-surface="${route.key}" class="top-route-btn btn ${
+              surface === route.key ? 'btn-primary' : 'btn-ghost'
+            } mono" style="padding:4px 9px;font-size:11px;">
+          ${route.label}
+        </button>`
+          )
+          .join('')}
+      </nav>
+
       <div class="topbar-actions">
         <span class="pill mono">
           <span class="dot"></span>
@@ -1438,6 +1459,18 @@ export function buildLocalStitchHtml(params: {
       });
     }
 
+    document.querySelectorAll('.top-route-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetSurface = btn.getAttribute('data-route-surface');
+        if (!targetSurface) return;
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({ type: 'repostitch:navigate', surface: targetSurface }, '*');
+        } else {
+          window.location.href = targetSurface + '.html';
+        }
+      });
+    });
+
     document.querySelectorAll('.mobile-action-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const toast = document.getElementById('mobile-toast');
@@ -1670,7 +1703,7 @@ CRITICAL Self-Containment & Styling Requirements:
 2. ZERO EXTERNAL CDN DEPENDENCIES: Do NOT rely on cdn.tailwindcss.com, unpkg.com, Bootstrap, or external CSS/JS CDNs for layout, styling, or icons—they may be blocked by strict iframe/COEP policies.
 3. Write COMPLETE, modern, responsive inline <style> CSS using CSS Custom Properties (:root tokens), Framer-inspired smooth motion keyframes & spring hover transitions (cubic-bezier(0.22, 1, 0.36, 1)), Webflow-inspired 12-column Bento grid sections, crisp 1px borders, glassmorphism/card elevation, typography scale (system-ui + monospace), pill badges, styled inputs/buttons, and focus-visible rings.
 4. Use crisp inline <svg> icons (and inline SVG charts/diagrams where helpful) — never external icon fonts or scripts.
-5. Make the UI genuinely interactive with Vanilla JavaScript inside a <script> tag: working tab switches, live search/filters, clickable action buttons that update DOM state realistically, interactive forms/drawers, and realistic domain-specific data derived from every stitched repo (ZERO "Lorem ipsum" or empty placeholders).`;
+5. Make the UI genuinely interactive with Vanilla JavaScript inside a <script> tag: working top navigation route bar (Overview, Workspace, Setup, Pricing, Mobile) that posts window.parent.postMessage({ type: 'repostitch:navigate', surface }, '*'), working tab switches, live search/filters, clickable action buttons that update DOM state realistically, interactive forms/drawers, and realistic domain-specific data derived from every stitched repo (ZERO "Lorem ipsum" or empty placeholders).`;
 
   try {
     const completion = await callLlmCompletion({

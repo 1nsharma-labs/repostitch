@@ -173,11 +173,50 @@ export function buildLiveProjectArchitecture(
       ownerRepo: repo.slug,
     });
 
+    const dddLayer = layerLower.includes('agent')
+      ? '4. Feature: AI Engine & Agents'
+      : layerLower.includes('api')
+        ? '2. API Gateway & Edge'
+        : layerLower.includes('mcp') || layerLower.includes('tool')
+          ? '8. Application & CQRS Layer'
+          : layerLower.includes('data') || layerLower.includes('infra')
+            ? '9. Infrastructure & Adapters'
+            : '3. Feature: UI & Edge Shell';
+
+    const reuseMethod =
+      /rust|c\+\+|go/i.test(repo.framework) && !layerLower.includes('ui')
+        ? 'Git Submodule'
+        : layerLower.includes('ui') || layerLower.includes('agent')
+          ? 'Git Subtree'
+          : layerLower.includes('data')
+            ? 'Monorepo Workspace'
+            : 'Private Registry Package';
+
+    const cliCommand =
+      reuseMethod === 'Git Subtree'
+        ? `git subtree add --prefix=modules/${shortSlug} https://github.com/${repo.slug}.git main --squash`
+        : reuseMethod === 'Git Submodule'
+          ? `git submodule add https://github.com/${repo.slug}.git modules/${shortSlug}`
+          : reuseMethod === 'Monorepo Workspace'
+            ? `pnpm add @workspace/${shortSlug} --filter=web-app`
+            : `npm install @stitched/${shortSlug}`;
+
+    const licenseNote =
+      repo.licensePolicy === 'unlicensed'
+        ? 'No OSS License detected — wrap via clean adapter / do not copy verbatim'
+        : repo.licensePolicy === 'copyleft'
+          ? `${repo.licenseSpdx || 'Copyleft'} — review share-alike boundary before shipping`
+          : `${repo.licenseSpdx || 'Permissive OSS'} — safe to stitch & compose`;
+
     wiringFlows.push({
       sourceRepo: repo.slug,
       targetLayer: repo.architectureLayer,
       ownership,
       dataFlow,
+      reuseMethod,
+      cliCommand,
+      dddLayer,
+      licenseNote,
     });
 
     for (const ev of dossier.envVars) {

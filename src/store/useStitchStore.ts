@@ -55,6 +55,12 @@ import {
   type LlmProviderId,
 } from '../services/llmProvider';
 import {
+  decodeWorkspaceSnapshot,
+  encodeWorkspaceSnapshot,
+  loadLocalWorkspaceSnapshot,
+  saveLocalWorkspaceSnapshot,
+} from '../services/shareState';
+import {
   buildLocalStitchHtml,
   generateStitchHtml,
   refineStitchHtml,
@@ -188,6 +194,8 @@ interface StitchState {
   refreshPreview: () => void;
   appendLog: (type: ConsoleLogEntry['type'], message: string) => void;
   bootWebContainer: () => Promise<void>;
+  buildShareableUrl: () => string;
+  restoreFromShareHashOrStorage: () => Promise<boolean>;
 }
 
 const DEFAULT_WORKSPACE_REPOS: RepoItem[] = [
@@ -355,6 +363,21 @@ const INITIAL_LLM_CONFIG = getStoredLlmConfig();
 const INITIAL_BRIEF = buildProposedBrief(DEFAULT_WORKSPACE_REPOS, 'auto', INITIAL_LLM_CONFIG);
 
 let sessionHydrated = false;
+let hasExplicitLaunch = false;
+let workspaceRestored = false;
+
+function persistWorkspaceState(get: () => StitchState) {
+  const s = get();
+  saveLocalWorkspaceSnapshot({
+    v: 1,
+    projectTitle: s.projectTitle,
+    repoSlugs: s.workspaceRepos.map((r) => r.slug).slice(0, 12),
+    externalContextUrls: s.externalContextUrls,
+    designPresetId: s.designPresetId,
+    surfaceMode: s.surfaceMode,
+    productBrief: s.productBrief,
+  });
+}
 
 export const useStitchStore = create<StitchState>((set, get) => ({
   projectTitle: 'My AI Workspace Stitch',
@@ -420,7 +443,10 @@ export const useStitchStore = create<StitchState>((set, get) => ({
   hmrLatencyMs: 38,
   lastStitchActionAt: Date.now(),
 
-  setProjectTitle: (title) => set({ projectTitle: title }),
+  setProjectTitle: (title) => {
+    set({ projectTitle: title });
+    persistWorkspaceState(get);
+  },
 
   setLandingRepos: (repos) => set({ landingRepos: repos }),
 
@@ -445,6 +471,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     })),
 
   launchWorkspaceWithRepos: async (slugs, webUrls = [], options) => {
+    hasExplicitLaunch = true;
     const cleanSlugs =
       slugs.length > 0 ? slugs : ['shadcn/ui', 'vercel/ai-chatbot', 'tldraw/tldraw'];
     const initialRepos: RepoItem[] = cleanSlugs.map((slug, idx) => {
@@ -593,6 +620,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       await get().inventProduct();
       await get().generateDesign();
     }
+    persistWorkspaceState(get);
   },
 
   addRepoToCanvas: async (input) => {
@@ -1471,6 +1499,7 @@ export const useStitchStore = create<StitchState>((set, get) => ({
     } else {
       set({ surfaceMode });
     }
+    persistWorkspaceState(get);
   },
   setPreviewDevice: (previewDevice) => set({ previewDevice }),
   setRepoLibraryTab: (repoLibraryTab) => set({ repoLibraryTab }),
@@ -1513,5 +1542,64 @@ export const useStitchStore = create<StitchState>((set, get) => ({
       });
       get().appendLog('warning', `! ${msg}`);
     }
+  },
+
+  buildShareableUrl: () => {
+    const s = get();
+    const token = encodeWorkspaceSnapshot({
+      v: 1,
+      projectTitle: s.projectTitle,
+      repoSlugs: s.workspaceRepos.map((r) => r.slug).slice(0, 12),
+      externalContextUrls: s.externalContextUrls,
+      designPresetId: s.designPresetId,
+      surfaceMode: s.surfaceMode,
+      productBrief: s.productBrief,
+    });
+    if (typeof window === 'undefined') return `https://repostitch.vercel.app/workspace#s=${token}`;
+    const fullUrl = `${window.location.origin}/workspace#s=${token}`;
+    try {
+      window.history.replaceState(null, '', `/workspace#s=${token}`);
+    } catch {
+      // ignore history errors
+    }
+    return fullUrl;
+  },
+
+  restoreFromShareHashOrStorage: async () => {
+    if (workspaceRestored) return false;
+    workspaceRestored = true;
+    if (typeof window === 'undefined') return false;
+
+    const hash = window.location.hash || '';
+    const shared = hash.startsWith('#s=') ? decodeWorkspaceSnapshot(hash) : null;
+    if (shared && shared.repoSlugs.length > 0) {
+      set({ projectTitle: shared.projectTitle, surfaceMode: shared.surfaceMode });
+      await get().launchWorkspaceWithRepos(shared.repoSlugs, shared.externalContextUrls ?? [], {
+        prompt: shared.productBrief?.productGoal,
+        presetId: shared.designPresetId,
+      });
+      if (shared.productBrief) {
+        set({ productBrief: shared.productBrief });
+      }
+      get().appendLog('success', `✓ Restored shared workspace "${shared.projectTitle}" from URL state`);
+      return true;
+    }
+
+    if (hasExplicitLaunch) return false;
+    const saved = loadLocalWorkspaceSnapshot();
+    if (saved && saved.repoSlugs.length > 0) {
+      set({ projectTitle: saved.projectTitle, surfaceMode: saved.surfaceMode });
+      await get().launchWorkspaceWithRepos(saved.repoSlugs, saved.externalContextUrls ?? [], {
+        prompt: saved.productBrief?.productGoal,
+        presetId: saved.designPresetId,
+      });
+      if (saved.productBrief) {
+        set({ productBrief: saved.productBrief });
+      }
+      get().appendLog('info', `[storage] Restored browser workspace (${saved.repoSlugs.length} repos)`);
+      return true;
+    }
+
+    return false;
   },
 }));

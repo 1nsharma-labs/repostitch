@@ -58,6 +58,25 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
         <span className="px-1.5 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-[10px] text-on-surface-muted">
           {repo.architectureLayer}
         </span>
+        {repo.licensePolicy === 'unlicensed' && repo.fetchStatus === 'live' ? (
+          <span
+            title="No permissive OSS license detected — verify before copying source"
+            className="px-1.5 py-0.5 rounded-sm bg-warning/15 border border-warning/40 font-mono text-[10px] text-warning"
+          >
+            No License
+          </span>
+        ) : repo.licenseSpdx ? (
+          <span
+            title={`License: ${repo.licenseSpdx}`}
+            className={`px-1.5 py-0.5 rounded-sm border font-mono text-[10px] ${
+              repo.licensePolicy === 'copyleft'
+                ? 'bg-warning/15 border-warning/40 text-warning'
+                : 'bg-success/10 border-success/40 text-success'
+            }`}
+          >
+            {repo.licenseSpdx}
+          </span>
+        ) : null}
       </div>
 
       <div className="flex flex-wrap gap-1.5">

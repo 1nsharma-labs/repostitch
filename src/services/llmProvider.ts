@@ -205,7 +205,7 @@ export async function callLlmCompletion(
       bodyPayload.response_format = { type: 'json_object' };
     }
 
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    let res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -215,6 +215,21 @@ export async function callLlmCompletion(
       },
       body: JSON.stringify(bodyPayload),
     });
+
+    // Some OpenRouter models (e.g. Nemotron variants) reject response_format: json_object with 400
+    if (res.status === 400 && jsonMode) {
+      const retryPayload = { model, messages, temperature };
+      res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+          'HTTP-Referer': referer,
+          'X-Title': 'RepoStitch',
+        },
+        body: JSON.stringify(retryPayload),
+      });
+    }
 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
@@ -236,47 +251,69 @@ export async function callLlmCompletion(
     };
   }
 
-  // Google Gemini path
+  // Google Gemini path with automatic 404 model/endpoint cascade
   const geminiKey = config.geminiApiKey?.trim();
   if (!geminiKey) {
     throw new Error('Gemini API key not configured');
   }
 
   const combinedPrompt = systemPrompt ? `${systemPrompt}\n\n${prompt}` : prompt;
-  const generationConfig: Record<string, unknown> = { temperature };
-  if (jsonMode) {
-    generationConfig.responseMimeType = 'application/json';
-  }
+  const geminiCandidates: Array<{ apiVersion: 'v1beta' | 'v1'; model: string }> = [
+    { apiVersion: 'v1beta', model: DEFAULT_GEMINI_MODEL },
+    { apiVersion: 'v1beta', model: 'gemini-2.0-flash' },
+    { apiVersion: 'v1beta', model: 'gemini-1.5-flash-latest' },
+    { apiVersion: 'v1', model: 'gemini-1.5-flash' },
+  ];
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${DEFAULT_GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
-      geminiKey
-    )}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: combinedPrompt }] }],
-        generationConfig,
-      }),
+  let lastStatus = 404;
+  let lastDetail = '';
+
+  for (const candidate of geminiCandidates) {
+    const generationConfig: Record<string, unknown> = { temperature };
+    if (jsonMode && candidate.apiVersion === 'v1beta') {
+      generationConfig.responseMimeType = 'application/json';
     }
+
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/${candidate.apiVersion}/models/${candidate.model}:generateContent?key=${encodeURIComponent(
+        geminiKey
+      )}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: combinedPrompt }] }],
+          generationConfig,
+        }),
+      }
+    );
+
+    if (!res.ok) {
+      lastStatus = res.status;
+      lastDetail = await res.text().catch(() => '');
+      // Continue trying fallback Gemini models on 404 or unsupported model 400
+      if (res.status === 404 || res.status === 400) {
+        continue;
+      }
+      throw new Error(`Gemini API ${res.status}: ${lastDetail.slice(0, 120) || 'Request failed'}`);
+    }
+
+    const data = (await res.json()) as {
+      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    if (!text) {
+      continue;
+    }
+
+    return {
+      text,
+      provider: 'gemini',
+      model: candidate.model,
+    };
+  }
+
+  throw new Error(
+    `Gemini API returned ${lastStatus} across fallback models${lastDetail ? `: ${lastDetail.slice(0, 100)}` : ''}`
   );
-
-  if (!res.ok) {
-    throw new Error(`Gemini API returned ${res.status}`);
-  }
-
-  const data = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-  if (!text) {
-    throw new Error('Gemini returned empty response');
-  }
-
-  return {
-    text,
-    provider: 'gemini',
-    model: DEFAULT_GEMINI_MODEL,
-  };
 }
