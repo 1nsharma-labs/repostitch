@@ -1028,3 +1028,88 @@ export function createPlaceholderRepo(input: string, accent: RepoAccent): RepoIt
     statusNotice: 'Analyzing stack & modules...',
   };
 }
+
+function encodeUtf8ToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+/**
+ * Create a new GitHub repository under the authenticated user's account and
+ * commit the stitched project files via the GitHub Contents API.
+ */
+export async function pushProjectToNewGitHubRepo(params: {
+  token: string;
+  repoName: string;
+  description: string;
+  isPrivate: boolean;
+  files: Array<{ path: string; content: string }>;
+}): Promise<{ htmlUrl: string; fullName: string }> {
+  const { token, repoName, description, isPrivate, files } = params;
+  const cleanName = repoName
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-')
+    .replace(/^-|-$/g, '');
+  if (!cleanName) {
+    throw new Error('Enter a valid GitHub repository name.');
+  }
+
+  const createRes = await fetch('https://api.github.com/user/repos', {
+    method: 'POST',
+    headers: {
+      ...buildGitHubHeaders(token),
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      name: cleanName,
+      description: description.slice(0, 300),
+      private: isPrivate,
+      auto_init: false,
+    }),
+  });
+
+  const created = (await createRes.json().catch(() => ({}))) as {
+    html_url?: string;
+    full_name?: string;
+    message?: string;
+  };
+
+  if (!createRes.ok || !created.full_name || !created.html_url) {
+    if (createRes.status === 401 || createRes.status === 403) {
+      throw new Error(
+        'GitHub token lacks repository creation permission (requires "repo" scope).'
+      );
+    }
+    throw new Error(created.message || `GitHub repo creation failed (${createRes.status}).`);
+  }
+
+  for (const file of files) {
+    const putRes = await fetch(
+      `https://api.github.com/repos/${created.full_name}/contents/${file.path}`,
+      {
+        method: 'PUT',
+        headers: {
+          ...buildGitHubHeaders(token),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          message: `chore: scaffold ${file.path} from RepoStitch`,
+          content: encodeUtf8ToBase64(file.content),
+        }),
+      }
+    );
+    if (!putRes.ok) {
+      const errBody = (await putRes.json().catch(() => ({}))) as { message?: string };
+      throw new Error(
+        errBody.message || `Failed pushing ${file.path} (${putRes.status}).`
+      );
+    }
+  }
+
+  return { htmlUrl: created.html_url, fullName: created.full_name };
+}

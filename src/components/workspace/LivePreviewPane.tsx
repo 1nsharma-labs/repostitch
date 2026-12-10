@@ -315,7 +315,7 @@ export function LivePreviewPane() {
     <section
       id="pane-preview"
       aria-label="Live Frontend Preview"
-      className="flex-[40] min-w-0 bg-surface-muted flex flex-col justify-between"
+      className="flex-[45] min-w-0 lg:h-full lg:overflow-hidden bg-surface-muted flex flex-col justify-between"
     >
       {/* Top Preview Frame Header */}
       <div className="h-11 px-3 border-b border-outline bg-surface flex items-center justify-between gap-2 shrink-0">
@@ -1305,29 +1305,52 @@ export function LivePreviewPane() {
 
         {/* Floating Stitch-Style "Refine Design" Prompt Bar */}
         {previewMode === 'stitch' && (
-          <form
-            onSubmit={(e) => void handleRefineSubmit(e)}
-            className="rounded-md bg-surface/95 border border-outline-strong p-1.5 flex items-center gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)] shrink-0"
-          >
-            <span className="material-symbols-outlined text-[16px] text-primary pl-1.5 shrink-0" aria-hidden="true">
-              auto_awesome
-            </span>
-            <input
-              type="text"
-              value={refinePrompt}
-              onChange={(e) => setRefinePrompt(e.target.value)}
-              placeholder="Refine design: switch to light mode, add pricing table, add agent console..."
-              aria-label="Refine generated design prompt"
-              className="flex-1 min-w-0 bg-transparent border-none text-on-surface placeholder-on-surface-muted font-mono text-mono-sm focus:ring-0 focus:outline-none py-1"
-            />
-            <button
-              type="submit"
-              disabled={isGeneratingDesign || !refinePrompt.trim()}
-              className="px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors disabled:opacity-45 shrink-0"
+          <div className="flex flex-col gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-mono text-[10px] uppercase tracking-wider text-on-surface-muted">
+                Quick add
+              </span>
+              {[
+                { label: '+ Pricing Table', cmd: 'Add interactive pricing table' },
+                { label: '+ Agent Console', cmd: 'Add interactive agent console' },
+                { label: '+ Analytics', cmd: 'Add live analytics chart' },
+                { label: 'Light Mode', cmd: 'Switch to light mode' },
+              ].map((chip) => (
+                <button
+                  key={chip.label}
+                  type="button"
+                  disabled={isGeneratingDesign}
+                  onClick={() => void refineDesign(chip.cmd)}
+                  className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-[10px] text-on-surface-muted hover:text-on-surface hover:border-primary/60 transition-colors disabled:opacity-45"
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+            <form
+              onSubmit={(e) => void handleRefineSubmit(e)}
+              className="rounded-md bg-surface/95 border border-outline-strong p-1.5 flex items-center gap-2 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
             >
-              {isGeneratingDesign ? 'Refining...' : 'Refine'}
-            </button>
-          </form>
+              <span className="material-symbols-outlined text-[16px] text-primary pl-1.5 shrink-0" aria-hidden="true">
+                auto_awesome
+              </span>
+              <input
+                type="text"
+                value={refinePrompt}
+                onChange={(e) => setRefinePrompt(e.target.value)}
+                placeholder="Refine design: add pricing table, add agent console, switch to light mode..."
+                aria-label="Refine generated design prompt"
+                className="flex-1 min-w-0 bg-transparent border-none text-on-surface placeholder-on-surface-muted font-mono text-mono-sm focus:ring-0 focus:outline-none py-1"
+              />
+              <button
+                type="submit"
+                disabled={isGeneratingDesign || !refinePrompt.trim()}
+                className="px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft transition-colors disabled:opacity-45 shrink-0"
+              >
+                {isGeneratingDesign ? 'Refining...' : 'Refine'}
+              </button>
+            </form>
+          </div>
         )}
       </div>
 
@@ -1338,9 +1361,9 @@ export function LivePreviewPane() {
           onClick={toggleConsole}
           aria-expanded={isConsoleOpen}
           aria-controls="webcontainer-logs"
-          className="w-full px-3 py-2 flex items-center justify-between gap-2 hover:bg-surface-elevated transition-colors duration-state-change ease-state-change"
+          className="w-full px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-surface-elevated transition-colors duration-state-change ease-state-change"
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <span
               className={`w-2 h-2 rounded-full shrink-0 ${
                 webContainerPhase === 'error'
@@ -1353,11 +1376,16 @@ export function LivePreviewPane() {
               }`}
               aria-hidden="true"
             />
-            <span className="font-mono text-mono-sm text-on-surface">
-              In-Browser Console (WebContainer)
+            <span className="font-mono text-mono-sm text-on-surface shrink-0">
+              Console ({consoleLogs.length})
             </span>
+            {!isConsoleOpen && consoleLogs[consoleLogs.length - 1] && (
+              <span className="font-mono text-[11px] text-on-surface-muted truncate">
+                {consoleLogs[consoleLogs.length - 1].message}
+              </span>
+            )}
           </div>
-          <span className="material-symbols-outlined text-[16px] text-on-surface-muted" aria-hidden="true">
+          <span className="material-symbols-outlined text-[16px] text-on-surface-muted shrink-0" aria-hidden="true">
             {isConsoleOpen ? 'expand_more' : 'expand_less'}
           </span>
         </button>

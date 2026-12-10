@@ -4,6 +4,7 @@ import { MarketingLayout } from '../components/layout/MarketingLayout';
 import { PageHero } from '../components/marketing/Marketing';
 import { Badge, Body, Button, Card, Container, Input, Mono, Title } from '../design-system';
 import { Icon } from '../components/ui/Icon';
+import { submitContactToBackend } from '../services/apiClient';
 
 const INTENT_LABELS: Record<string, string> = {
   enterprise: 'Enterprise sales',
@@ -25,8 +26,9 @@ export function ContactPage() {
   const [message, setMessage] = useState(role ? `I'd like to apply for the ${role} role.` : '');
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !email.trim() || !message.trim()) {
       setError('Please fill in your name, email and a short message.');
@@ -37,7 +39,20 @@ export function ContactPage() {
       return;
     }
     setError(null);
-    setSent(`RS-${Date.now().toString(36).toUpperCase().slice(-6)}`);
+    setSubmitting(true);
+    try {
+      const remote = await submitContactToBackend({
+        name: name.trim(),
+        email: email.trim(),
+        company: company.trim(),
+        teamSize,
+        intent,
+        message: message.trim(),
+      });
+      setSent(remote?.reference ?? `RS-${Date.now().toString(36).toUpperCase().slice(-6)}`);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -102,8 +117,8 @@ export function ContactPage() {
                 </label>
                 {error && <p className="font-label text-label-md text-error">{error}</p>}
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button type="submit" variant="primary" size="md" startIcon={<Icon name="mail" className="w-4 h-4" />}>
-                    Send message
+                  <Button type="submit" variant="primary" size="md" disabled={submitting} startIcon={<Icon name="mail" className="w-4 h-4" />}>
+                    {submitting ? 'Sending…' : 'Send message'}
                   </Button>
                   <Mono className="text-[11px]">We reply within one business day.</Mono>
                 </div>

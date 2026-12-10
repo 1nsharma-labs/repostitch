@@ -141,6 +141,18 @@ describe('projects', () => {
     expect(useOrgStore.getState().projects.find((p) => p.id === project.id)).toBeUndefined();
     expect(useOrgStore.getState().audit[0]?.action).toBe('project.deleted');
   });
+
+  it('stores repoSlugs and presetId when creating a project', () => {
+    const project = useOrgStore.getState().addProject({
+      name: 'Studio Mix',
+      description: 'Test stitch',
+      repoSlugs: ['shadcn/ui', 'open-webui'],
+      presetId: 'framer',
+    });
+    expect(project.repos).toBe(2);
+    expect(project.repoSlugs).toEqual(['shadcn/ui', 'open-webui']);
+    expect(project.presetId).toBe('framer');
+  });
 });
 
 describe('enterprise security', () => {

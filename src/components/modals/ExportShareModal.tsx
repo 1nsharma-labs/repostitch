@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import JSZip from 'jszip';
 import { GitHubIcon } from '../Logo';
 import { useStitchStore } from '../../store/useStitchStore';
+import { pushProjectToNewGitHubRepo } from '../../services/github';
 import { generateStandaloneThreeSurfaceAppTsx } from '../../services/webcontainer';
 import { buildLiveProjectArchitecture } from '../../services/productSynthesizer';
 
@@ -19,39 +20,50 @@ export function ExportShareModal() {
     setAllowRemix,
     appendLog,
     buildShareableUrl,
+    githubUser,
+    githubToken,
+    openGitHubModal,
   } = useStitchStore();
 
   const [copiedLink, setCopiedLink] = useState(false);
   const [generatedShareUrl, setGeneratedShareUrl] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
-
-  if (!isExportModalOpen) return null;
+  const [showGitHubPush, setShowGitHubPush] = useState(false);
+  const [repoNameInput, setRepoNameInput] = useState('');
+  const [isPrivateRepo, setIsPrivateRepo] = useState(false);
+  const [pushingGitHub, setPushingGitHub] = useState(false);
+  const [pushedRepoUrl, setPushedRepoUrl] = useState<string | null>(null);
+  const [pushError, setPushError] = useState<string | null>(null);
 
   const slugifiedTitle =
     projectTitle
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || 'ai-canvas-mix';
+
+  useEffect(() => {
+    if (isExportModalOpen) {
+      setRepoNameInput(slugifiedTitle);
+      setPushError(null);
+      setPushedRepoUrl(null);
+      setFeedbackMessage(null);
+    }
+  }, [isExportModalOpen, slugifiedTitle]);
+
+  useEffect(() => {
+    if (!isExportModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeExportModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isExportModalOpen, closeExportModal]);
+
+  if (!isExportModalOpen) return null;
+
   const shareUrl = generatedShareUrl || `repostitch.dev/run/${slugifiedTitle}`;
 
-  const handleCopyLink = async () => {
-    const liveUrl = buildShareableUrl();
-    setGeneratedShareUrl(liveUrl);
-    try {
-      await navigator.clipboard.writeText(liveUrl);
-    } catch {
-      // Fallback silent if clipboard blocked
-    }
-    setCopiedLink(true);
-    setFeedbackMessage('Shareable workspace URL (#s=...) copied to clipboard');
-    appendLog('success', '✓ Generated shareable browser-state URL (#s=...)');
-    setTimeout(() => setCopiedLink(false), 1800);
-  };
-
-  const handleDownloadZip = async () => {
-    setFeedbackMessage('Bundling 3-Surface Vite/React archive...');
-    const zip = new JSZip();
-
+  const buildProjectFiles = (): Array<{ path: string; content: string }> => {
     const pkg = {
       name: slugifiedTitle,
       private: true,
@@ -86,62 +98,10 @@ export function ExportShareModal() {
       productBlueprint
     );
 
-    zip.file('package.json', JSON.stringify(pkg, null, 2));
-    zip.file(
-      'vite.config.js',
-      "import { defineConfig } from 'vite';\nimport react from '@vitejs/plugin-react';\nexport default defineConfig({ plugins: [react()] });\n"
-    );
-    zip.file(
-      'tailwind.config.js',
-      "export default { darkMode: 'class', content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'], theme: { extend: {} }, plugins: [] };\n"
-    );
-    zip.file(
-      'postcss.config.js',
-      'export default { plugins: { tailwindcss: {}, autoprefixer: {} } };\n'
-    );
-    zip.file(
-      'index.html',
-      `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${productBlueprint.productName}</title></head><body class="bg-[#09090B] text-[#FAFAFA]"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`
-    );
-    zip.file('src/index.css', '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n');
-    zip.file(
-      'src/main.tsx',
-      "import React from 'react';\nimport { createRoot } from 'react-dom/client';\nimport App from './App';\nimport './index.css';\ncreateRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);\n"
-    );
-    zip.file('src/App.tsx', appSource);
-
-    const activeSurfaceVersions = htmlVersions[surfaceMode] ?? [];
-    const activeSurfaceIdx = activeHtmlVersionIndex[surfaceMode] ?? 0;
-    const activeStitchHtml = activeSurfaceVersions[activeSurfaceIdx]?.html;
-    if (activeStitchHtml) {
-      zip.file('stitched-design.html', activeStitchHtml);
-    }
-
-    (['landing', 'dashboard', 'mobile', 'onboarding', 'pricing'] as const).forEach((surfaceKey) => {
-      const list = htmlVersions[surfaceKey] ?? [];
-      const idx = activeHtmlVersionIndex[surfaceKey] ?? Math.max(0, list.length - 1);
-      const html = list[idx]?.html;
-      if (html) {
-        zip.file(`screens/${surfaceKey}.html`, html);
-      }
-    });
-
     const liveArch =
       productBlueprint.liveProjectArchitecture ??
       buildLiveProjectArchitecture(productBlueprint.productName, workspaceRepos);
-    zip.file(
-      'repostitch.architecture.json',
-      JSON.stringify(
-        {
-          productName: productBlueprint.productName,
-          tagline: productBlueprint.tagline,
-          liveProjectArchitecture: liveArch,
-          fourZoneArchitecture: productBlueprint.fourZoneArchitecture ?? null,
-        },
-        null,
-        2
-      )
-    );
+
     const archMarkdown = [
       `# ${productBlueprint.productName} — Architecture & Shipping Guide`,
       '',
@@ -164,11 +124,108 @@ export function ExportShareModal() {
       '## Shipping Steps',
       ...liveArch.shippingSteps.map((s) => `- ${s.title}: \`${s.commandOrAction}\``),
     ].join('\n');
-    zip.file('ARCHITECTURE.md', archMarkdown);
-    zip.file(
-      '.env.example',
-      liveArch.envChecklist.map((e) => `# ${e.description}\n${e.key}=`).join('\n\n') + '\n'
-    );
+
+    const readmeMd = [
+      `# ${productBlueprint.productName}`,
+      '',
+      productBlueprint.tagline,
+      '',
+      `Stitched with [RepoStitch](https://repostitch.dev) from: ${workspaceRepos.map((r) => `\`${r.slug}\``).join(', ')}.`,
+      '',
+      '## Quick Start',
+      '```bash',
+      'npm install',
+      'npm run dev',
+      '```',
+    ].join('\n');
+
+    const files: Array<{ path: string; content: string }> = [
+      { path: 'package.json', content: JSON.stringify(pkg, null, 2) },
+      {
+        path: 'vite.config.js',
+        content:
+          "import { defineConfig } from 'vite';\nimport react from '@vitejs/plugin-react';\nexport default defineConfig({ plugins: [react()] });\n",
+      },
+      {
+        path: 'tailwind.config.js',
+        content:
+          "export default { darkMode: 'class', content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'], theme: { extend: {} }, plugins: [] };\n",
+      },
+      {
+        path: 'postcss.config.js',
+        content: 'export default { plugins: { tailwindcss: {}, autoprefixer: {} } };\n',
+      },
+      {
+        path: 'index.html',
+        content: `<!doctype html><html lang="en" class="dark"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>${productBlueprint.productName}</title></head><body class="bg-[#09090B] text-[#FAFAFA]"><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>`,
+      },
+      { path: 'src/index.css', content: '@tailwind base;\n@tailwind components;\n@tailwind utilities;\n' },
+      {
+        path: 'src/main.tsx',
+        content:
+          "import React from 'react';\nimport { createRoot } from 'react-dom/client';\nimport App from './App';\nimport './index.css';\ncreateRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);\n",
+      },
+      { path: 'src/App.tsx', content: appSource },
+      { path: 'README.md', content: readmeMd },
+      { path: 'ARCHITECTURE.md', content: archMarkdown },
+      {
+        path: '.env.example',
+        content: liveArch.envChecklist.map((e) => `# ${e.description}\n${e.key}=`).join('\n\n') + '\n',
+      },
+      {
+        path: 'repostitch.architecture.json',
+        content: JSON.stringify(
+          {
+            productName: productBlueprint.productName,
+            tagline: productBlueprint.tagline,
+            liveProjectArchitecture: liveArch,
+            fourZoneArchitecture: productBlueprint.fourZoneArchitecture ?? null,
+          },
+          null,
+          2
+        ),
+      },
+    ];
+
+    const activeSurfaceVersions = htmlVersions[surfaceMode] ?? [];
+    const activeSurfaceIdx = activeHtmlVersionIndex[surfaceMode] ?? 0;
+    const activeStitchHtml = activeSurfaceVersions[activeSurfaceIdx]?.html;
+    if (activeStitchHtml) {
+      files.push({ path: 'stitched-design.html', content: activeStitchHtml });
+    }
+
+    (['landing', 'dashboard', 'mobile', 'onboarding', 'pricing'] as const).forEach((surfaceKey) => {
+      const list = htmlVersions[surfaceKey] ?? [];
+      const idx = activeHtmlVersionIndex[surfaceKey] ?? Math.max(0, list.length - 1);
+      const html = list[idx]?.html;
+      if (html) {
+        files.push({ path: `screens/${surfaceKey}.html`, content: html });
+      }
+    });
+
+    return files;
+  };
+
+  const handleCopyLink = async () => {
+    const liveUrl = buildShareableUrl();
+    setGeneratedShareUrl(liveUrl);
+    try {
+      await navigator.clipboard.writeText(liveUrl);
+    } catch {
+      // Fallback silent if clipboard blocked
+    }
+    setCopiedLink(true);
+    setFeedbackMessage('Shareable workspace URL (#s=...) copied to clipboard');
+    appendLog('success', '✓ Generated shareable browser-state URL (#s=...)');
+    setTimeout(() => setCopiedLink(false), 1800);
+  };
+
+  const handleDownloadZip = async () => {
+    setFeedbackMessage('Bundling 3-Surface Vite/React archive...');
+    const zip = new JSZip();
+    for (const file of buildProjectFiles()) {
+      zip.file(file.path, file.content);
+    }
 
     const blob = await zip.generateAsync({ type: 'blob' });
     const url = URL.createObjectURL(blob);
@@ -185,7 +242,12 @@ export function ExportShareModal() {
   };
 
   const handleCopyIframe = async () => {
-    const snippet = `<iframe src="https://${shareUrl}?embed=1" width="100%" height="640" style="border:1px solid #27272A;border-radius:12px;" allow="cross-origin-isolated"></iframe>`;
+    const liveUrl = generatedShareUrl || buildShareableUrl();
+    setGeneratedShareUrl(liveUrl);
+    const [base, hashPart] = liveUrl.split('#');
+    const sep = base.includes('?') ? '&' : '?';
+    const embedSrc = `${base}${sep}embed=1${hashPart ? `#${hashPart}` : ''}`;
+    const snippet = `<iframe src="${embedSrc}" width="100%" height="640" style="border:1px solid #27272A;border-radius:12px;" allow="cross-origin-isolated"></iframe>`;
     try {
       await navigator.clipboard.writeText(snippet);
     } catch {
@@ -194,9 +256,33 @@ export function ExportShareModal() {
     setFeedbackMessage('Iframe embed snippet copied');
   };
 
-  const handlePushGitHub = () => {
-    setFeedbackMessage(`Prepared unified repository branch for ${workspaceRepos.length} stitched repos`);
-    appendLog('info', `[export] Staged unified repository manifest for GitHub push`);
+  const handleConfirmGitHubPush = async () => {
+    if (!githubToken || !githubUser) {
+      closeExportModal();
+      openGitHubModal();
+      return;
+    }
+    setPushError(null);
+    setPushingGitHub(true);
+    try {
+      const files = buildProjectFiles();
+      const result = await pushProjectToNewGitHubRepo({
+        token: githubToken,
+        repoName: repoNameInput || slugifiedTitle,
+        description: productBlueprint.tagline || `Stitched with RepoStitch: ${projectTitle}`,
+        isPrivate: isPrivateRepo,
+        files,
+      });
+      setPushedRepoUrl(result.htmlUrl);
+      setFeedbackMessage(`Pushed ${files.length} files to ${result.fullName}`);
+      appendLog('success', `✓ Pushed stitched project to https://github.com/${result.fullName}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to push repository to GitHub.';
+      setPushError(msg);
+      appendLog('error', `✗ GitHub push failed: ${msg}`);
+    } finally {
+      setPushingGitHub(false);
+    }
   };
 
   const handlePostToX = () => {
@@ -380,8 +466,10 @@ export function ExportShareModal() {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-stretch">
               <button
                 type="button"
-                onClick={handlePushGitHub}
-                className="h-full text-left p-4 rounded-md bg-surface border border-outline hover:border-primary hover:bg-surface-elevated transition-colors duration-state-change ease-state-change flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                onClick={() => setShowGitHubPush((v) => !v)}
+                className={`h-full text-left p-4 rounded-md bg-surface border transition-colors duration-state-change ease-state-change flex flex-col justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  showGitHubPush ? 'border-primary bg-surface-elevated' : 'border-outline hover:border-primary hover:bg-surface-elevated'
+                }`}
               >
                 <div className="w-8 h-8 rounded bg-surface-elevated border border-outline-strong flex items-center justify-center">
                   <GitHubIcon className="w-4 h-4 text-on-surface" />
@@ -434,6 +522,84 @@ export function ExportShareModal() {
                 </div>
               </button>
             </div>
+
+            {showGitHubPush && (
+              <div className="p-4 rounded-md bg-surface border border-primary/40 flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-label text-label-md text-on-surface">
+                    Create &amp; Push Unified GitHub Repository
+                  </span>
+                  {githubUser ? (
+                    <span className="font-mono text-mono-sm text-secondary">
+                      @{githubUser.login}
+                    </span>
+                  ) : (
+                    <span className="font-mono text-mono-sm text-warning">
+                      GitHub PAT required
+                    </span>
+                  )}
+                </div>
+
+                {githubUser && githubToken ? (
+                  <>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <input
+                        type="text"
+                        value={repoNameInput}
+                        onChange={(e) => setRepoNameInput(e.target.value)}
+                        aria-label="New GitHub repository name"
+                        placeholder="my-stitched-app"
+                        className="flex-1 min-w-0 px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface focus:border-primary focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setIsPrivateRepo((v) => !v)}
+                        className="px-3 py-2 rounded bg-background border border-outline-strong font-mono text-mono-sm text-on-surface hover:border-primary shrink-0"
+                      >
+                        {isPrivateRepo ? 'Private' : 'Public'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={pushingGitHub || !repoNameInput.trim()}
+                        onClick={() => void handleConfirmGitHubPush()}
+                        className="px-4 py-2 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft disabled:opacity-50 shrink-0"
+                      >
+                        {pushingGitHub ? 'Pushing...' : 'Push Repo'}
+                      </button>
+                    </div>
+                    {pushedRepoUrl && (
+                      <a
+                        href={pushedRepoUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-mono text-mono-sm text-secondary hover:underline"
+                      >
+                        ↗ Open {pushedRepoUrl}
+                      </a>
+                    )}
+                    {pushError && (
+                      <p className="font-mono text-mono-sm text-error">{pushError}</p>
+                    )}
+                  </>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-body-md text-on-surface-muted">
+                      Connect a GitHub Personal Access Token with <code className="font-mono text-on-surface">repo</code> scope to publish directly.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        closeExportModal();
+                        openGitHubModal();
+                      }}
+                      className="px-3 py-1.5 rounded bg-primary text-on-primary font-label text-label-md hover:bg-on-primary-soft"
+                    >
+                      Connect GitHub PAT
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             {feedbackMessage && (
               <div

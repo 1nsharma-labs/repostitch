@@ -1748,6 +1748,113 @@ CRITICAL Self-Containment & Styling Requirements:
   }
 }
 
+function buildLocalFeatureWidget(
+  instruction: string,
+  repos: RepoItem[],
+  blueprint: ProductBlueprint
+): string {
+  const lower = instruction.toLowerCase();
+  const safeProduct = escapeHtml(blueprint.productName);
+  const primarySlug = escapeHtml(repos[0]?.slug || 'repostitch/core');
+
+  if (/\b(pricing|plan|tier|billing|subscription)\b/.test(lower)) {
+    return `
+  <section id="refined-pricing" style="margin:20px auto;max-width:1040px;padding:24px;border-radius:14px;border:1px solid var(--rs-border,#27272A);background:var(--rs-surface,#18181B);">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;">
+      <div>
+        <div style="font-family:ui-monospace,monospace;font-size:11px;color:var(--rs-secondary,#06B6D4);text-transform:uppercase;letter-spacing:.08em;">Pricing</div>
+        <h3 style="font-size:18px;margin-top:2px;">Simple plans for ${safeProduct}</h3>
+      </div>
+      <button type="button" onclick="var el=this;var yr=el.dataset.yr==='1';el.dataset.yr=yr?'0':'1';el.textContent=yr?'Switch to Annual (-20%)':'Switch to Monthly';document.querySelectorAll('[data-rs-price]').forEach(function(p){p.textContent=yr?p.dataset.mo:p.dataset.yrPrice;});" style="font-family:ui-monospace,monospace;font-size:11px;">Switch to Annual (-20%)</button>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;">
+      <div style="padding:16px;border-radius:10px;border:1px solid var(--rs-border,#27272A);background:var(--rs-bg,#09090B);">
+        <div style="font-weight:600;">Starter</div>
+        <div data-rs-price data-mo="$0/mo" data-yr-price="$0/mo" style="font-size:24px;font-weight:700;margin:8px 0;">$0/mo</div>
+        <p style="font-size:12px;margin-bottom:12px;">Up to 3 projects powered by ${primarySlug}.</p>
+        <button type="button" onclick="this.textContent='Current Plan ✓';" style="width:100%;">Start Free</button>
+      </div>
+      <div style="padding:16px;border-radius:10px;border:1px solid var(--rs-primary,#8B5CF6);background:var(--rs-bg,#09090B);">
+        <div style="font-weight:600;color:var(--rs-primary,#8B5CF6);">Pro</div>
+        <div data-rs-price data-mo="$19/mo" data-yr-price="$15/mo" style="font-size:24px;font-weight:700;margin:8px 0;">$19/mo</div>
+        <p style="font-size:12px;margin-bottom:12px;">Unlimited stitches, private repos &amp; custom exports.</p>
+        <button type="button" onclick="this.textContent='Selected Pro ✓';" style="width:100%;background:var(--rs-primary,#8B5CF6);color:var(--rs-on-primary,#09090B);border-color:var(--rs-primary,#8B5CF6);">Choose Pro</button>
+      </div>
+      <div style="padding:16px;border-radius:10px;border:1px solid var(--rs-border,#27272A);background:var(--rs-bg,#09090B);">
+        <div style="font-weight:600;">Team</div>
+        <div data-rs-price data-mo="$39/mo" data-yr-price="$31/mo" style="font-size:24px;font-weight:700;margin:8px 0;">$39/mo</div>
+        <p style="font-size:12px;margin-bottom:12px;">25 seats, audit log, RBAC &amp; priority runner.</p>
+        <button type="button" onclick="this.textContent='Selected Team ✓';" style="width:100%;">Choose Team</button>
+      </div>
+    </div>
+  </section>`;
+  }
+
+  if (/\b(agent|console|terminal|chat|prompt|cli)\b/.test(lower)) {
+    return `
+  <section id="refined-console" style="margin:20px auto;max-width:1040px;padding:18px;border-radius:14px;border:1px solid var(--rs-border,#27272A);background:var(--rs-surface,#18181B);">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+      <strong style="font-size:14px;">Interactive Agent Console · ${safeProduct}</strong>
+      <span style="font-family:ui-monospace,monospace;font-size:11px;color:var(--rs-secondary,#06B6D4);">Ready · ${repos.length} modules</span>
+    </div>
+    <div id="rs-console-feed" style="font-family:ui-monospace,monospace;font-size:12px;background:var(--rs-bg,#09090B);border:1px solid var(--rs-border,#27272A);border-radius:8px;padding:12px;min-height:84px;max-height:160px;overflow:auto;margin-bottom:10px;color:var(--rs-muted,#A1A1AA);">
+      <div>[system] Mounted ${repos.map((r) => escapeHtml(r.slug)).join(', ')}</div>
+    </div>
+    <form onsubmit="event.preventDefault();var inp=this.querySelector('input');var feed=document.getElementById('rs-console-feed');if(inp&&inp.value.trim()&&feed){var d=document.createElement('div');d.style.color='var(--rs-secondary,#06B6D4)';d.textContent='▶ '+inp.value.trim()+' — executed across ${primarySlug} (200 OK)';feed.appendChild(d);feed.scrollTop=feed.scrollHeight;inp.value='';}" style="display:flex;gap:8px;">
+      <input type="text" placeholder="Run command or prompt ${primarySlug}..." style="flex:1;" />
+      <button type="submit" style="background:var(--rs-primary,#8B5CF6);color:var(--rs-on-primary,#09090B);border-color:var(--rs-primary,#8B5CF6);">Execute</button>
+    </form>
+  </section>`;
+  }
+
+  if (/\b(chart|analytics|metric|telemetry|kpi|graph|stats)\b/.test(lower)) {
+    return `
+  <section id="refined-analytics" style="margin:20px auto;max-width:1040px;padding:20px;border-radius:14px;border:1px solid var(--rs-border,#27272A);background:var(--rs-surface,#18181B);">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+      <strong style="font-size:15px;">Live Telemetry &amp; Throughput · ${safeProduct}</strong>
+      <span style="font-family:ui-monospace,monospace;font-size:11px;color:#22C55E;">99.98% Healthy</span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
+      <div style="padding:12px;border-radius:10px;border:1px solid var(--rs-border,#27272A);background:var(--rs-bg,#09090B);">
+        <div style="font-size:11px;color:var(--rs-muted,#A1A1AA);">Requests / min</div>
+        <div style="font-size:22px;font-weight:700;margin-top:4px;">14,820</div>
+      </div>
+      <div style="padding:12px;border-radius:10px;border:1px solid var(--rs-border,#27272A);background:var(--rs-bg,#09090B);">
+        <div style="font-size:11px;color:var(--rs-muted,#A1A1AA);">Median Latency</div>
+        <div style="font-size:22px;font-weight:700;color:var(--rs-secondary,#06B6D4);margin-top:4px;">24 ms</div>
+      </div>
+      <div style="padding:12px;border-radius:10px;border:1px solid var(--rs-border,#27272A);background:var(--rs-bg,#09090B);">
+        <div style="font-size:11px;color:var(--rs-muted,#A1A1AA);">Active Repos</div>
+        <div style="font-size:22px;font-weight:700;color:var(--rs-primary,#8B5CF6);margin-top:4px;">${repos.length}</div>
+      </div>
+    </div>
+    <svg viewBox="0 0 600 72" style="width:100%;height:72px;margin-top:14px;border-radius:8px;background:var(--rs-bg,#09090B);border:1px solid var(--rs-border,#27272A);" aria-hidden="true">
+      <polyline fill="none" stroke="var(--rs-secondary,#06B6D4)" stroke-width="2.5" points="12,56 90,48 168,52 246,32 324,38 402,18 480,24 588,12" />
+    </svg>
+  </section>`;
+  }
+
+  return `
+  <section style="margin:20px auto;max-width:1040px;padding:18px;border-radius:14px;border:1px solid var(--rs-primary,#8B5CF6);background:var(--rs-surface,#18181B);">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;">
+      <strong style="font-size:14px;">${escapeHtml(instruction)}</strong>
+      <span style="font-family:ui-monospace,monospace;font-size:11px;color:var(--rs-secondary,#06B6D4);">${repos.length} repos wired</span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;">
+      ${repos
+        .slice(0, 4)
+        .map(
+          (r) =>
+            `<div style="padding:10px 12px;border-radius:8px;border:1px solid var(--rs-border,#27272A);background:var(--rs-bg,#09090B);">
+              <div style="font-family:ui-monospace,monospace;font-size:12px;color:var(--rs-text,#FAFAFA);">${escapeHtml(r.slug)}</div>
+              <div style="font-size:11px;color:var(--rs-muted,#A1A1AA);margin-top:4px;">${escapeHtml(r.framework)} · ${escapeHtml(r.architectureLayer)}</div>
+            </div>`
+        )
+        .join('')}
+    </div>
+  </section>`;
+}
+
 function applyLocalRefinement(
   currentHtml: string,
   instruction: string,
@@ -1774,7 +1881,7 @@ function applyLocalRefinement(
       presetId: 'obsidian',
     });
   }
-  if (/\b(hud|cyber|osint|telemetry|terminal)\b/.test(lower)) {
+  if (/\b(hud|cyber|osint|telemetry|terminal)\b/.test(lower) && !/\badd\b/.test(lower)) {
     return buildLocalStitchHtml({
       blueprint,
       repos,
@@ -1791,18 +1898,7 @@ function applyLocalRefinement(
     });
   }
 
-  const injectedWidget = `
-  <section style="margin:16px auto;max-width:960px;padding:16px;border-radius:12px;border:1px solid var(--rs-primary, #8B5CF6);background:rgba(139,92,246,0.08);font-family:Inter,system-ui,sans-serif;color:var(--rs-text, #FAFAFA);">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px;">
-      <strong style="font-size:13px;">Refined Module: ${escapeHtml(instruction)}</strong>
-      <span style="font-family:ui-monospace,monospace;font-size:11px;color:var(--rs-secondary, #06B6D4);">Applied locally</span>
-    </div>
-    <p style="font-size:12px;opacity:0.85;margin:0;color:var(--rs-muted, #A1A1AA);">
-      Interactive module synthesized for "${escapeHtml(instruction)}" across ${repos
-        .map((r) => escapeHtml(r.slug))
-        .join(', ')}. Add a Gemini API Key for full AI structural redesigns.
-    </p>
-  </section>`;
+  const injectedWidget = buildLocalFeatureWidget(instruction, repos, blueprint);
 
   let updated = currentHtml;
   if (/<\/main>/i.test(updated)) {

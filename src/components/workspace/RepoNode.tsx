@@ -11,6 +11,7 @@ export type RepoFlowNode = Node<RepoNodeData, 'repoNode'>;
 export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
   const { repo } = data;
   const toggleComponentSelection = useStitchStore((s) => s.toggleComponentSelection);
+  const removeRepoFromCanvas = useStitchStore((s) => s.removeRepoFromCanvas);
   const openInspector = useStitchStore((s) => s.openInspector);
   const openGitHubModal = useStitchStore((s) => s.openGitHubModal);
 
@@ -43,11 +44,25 @@ export function RepoNode({ data, selected }: NodeProps<RepoFlowNode>) {
           <span className={`w-2 h-2 rounded-full ${dotBg} shrink-0`} aria-hidden="true" />
           <h3 className="font-mono text-mono-md text-on-surface truncate">{repo.slug}</h3>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {repo.fetchStatus === 'loading' && (
             <span className="font-mono text-mono-sm text-secondary animate-pulse">sync</span>
           )}
-          <span className="font-mono text-mono-sm text-on-surface-muted">{repo.versionLabel}</span>
+          <span className="font-mono text-[11px] text-on-surface-muted">{repo.versionLabel}</span>
+          <button
+            type="button"
+            aria-label={`Remove ${repo.slug} from canvas`}
+            title={`Remove ${repo.slug}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              removeRepoFromCanvas(repo.id);
+            }}
+            className="nodrag nopan w-5 h-5 rounded-sm flex items-center justify-center text-on-surface-muted hover:text-error hover:bg-surface-elevated transition-colors"
+          >
+            <span className="material-symbols-outlined text-[14px]" aria-hidden="true">
+              close
+            </span>
+          </button>
         </div>
       </header>
 

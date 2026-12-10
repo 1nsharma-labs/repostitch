@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { SiteHeader } from './SiteHeader';
 import { SkipLink } from './SkipLink';
+import { ConnectGitHubModal } from '../modals/ConnectGitHubModal';
+import { GeminiKeyModal } from '../modals/GeminiKeyModal';
 import { useAuthStore } from '../../auth/authStore';
 import { useOrgStore } from '../../org/orgStore';
 import { getLimit, PLAN_ORDER, PLANS, isUnlimited } from '../../business/plans';
@@ -96,6 +98,7 @@ export interface AppShellProps {
 }
 
 export function AppShell({ title, subtitle, actions, children }: AppShellProps) {
+  const navigate = useNavigate();
   const { pathname } = useLocation();
   const [params] = useSearchParams();
   const active = resolveActive(pathname, params.get('tab'));
@@ -172,7 +175,7 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
             <UsageBar label="Seats" used={seatsUsed} limit={seatLimit} />
             <UsageBar label="Projects" used={projects.length} limit={projectLimit} />
             {canUpgrade && (
-              <Button variant="primary" size="sm" fullWidth onClick={() => (window.location.href = '/pricing')}>
+              <Button variant="primary" size="sm" fullWidth onClick={() => navigate('/pricing')}>
                 Upgrade
               </Button>
             )}
@@ -209,6 +212,8 @@ export function AppShell({ title, subtitle, actions, children }: AppShellProps) 
           {children}
         </main>
       </div>
+      <ConnectGitHubModal />
+      <GeminiKeyModal />
     </div>
   );
 }

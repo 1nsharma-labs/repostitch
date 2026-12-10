@@ -1,9 +1,11 @@
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { MarketingLayout } from '../../components/layout/MarketingLayout';
 import { CtaSection, PageHero, StatGrid } from '../../components/marketing/Marketing';
 import { Badge, Body, Card, Container, Mono, SectionHeader, StatusDot, Title } from '../../design-system';
 import { Icon } from '../../components/ui/Icon';
 import { CHANGELOG } from '../../business/content';
+import { checkBackendHealth, type BackendHealth } from '../../services/apiClient';
 
 /* -------------------------------- Security -------------------------------- */
 const CONTROLS = [
@@ -144,15 +146,25 @@ const INCIDENTS = [
 ];
 
 export function StatusPage() {
+  const [health, setHealth] = useState<BackendHealth | null>(null);
+
+  useEffect(() => {
+    void checkBackendHealth().then(setHealth);
+  }, []);
+
   return (
     <MarketingLayout>
       <PageHero
         eyebrow="System status"
         title="All systems normal."
-        description="Live status for the hosted service. Self-hosted deployments report to their own operators."
+        description={
+          health
+            ? `Backend API (${health.storage} store) up ${health.uptime_s}s · ${health.counts.projects} projects, ${health.counts.builds} builds.`
+            : 'Live status for the hosted service. Self-hosted deployments report to their own operators.'
+        }
         actions={
           <Badge variant="soft" tone="success" icon={<StatusDot tone="success" pulse />}>
-            Operational
+            {health ? 'API Operational' : 'Operational'}
           </Badge>
         }
       />

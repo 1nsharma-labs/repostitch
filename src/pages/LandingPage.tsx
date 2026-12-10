@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { GitHubIcon, RepoStitchLogo } from '../components/Logo';
+import { GitHubIcon } from '../components/Logo';
 import { ConnectGitHubModal } from '../components/modals/ConnectGitHubModal';
 import { GeminiKeyModal } from '../components/modals/GeminiKeyModal';
 import { ImportSheetModal } from '../components/modals/ImportSheetModal';
+import { SiteFooter } from '../components/layout/SiteFooter';
+import { SiteHeader } from '../components/layout/SiteHeader';
 import { SkipLink } from '../components/layout/SkipLink';
 import { DESIGN_PRESETS } from '../services/designPresets';
 import { buildLocalStitchHtml } from '../services/generativeUiEngine';
@@ -46,14 +48,6 @@ function SparklesIcon({ className = iconBase }: IconProps) {
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden="true">
       <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" strokeLinejoin="round" />
       <path d="M19 15l.9 2.4L22 18l-2.1.6L19 21l-.9-2.4L16 18l2.1-.6L19 15z" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function StarIcon({ className = iconBase }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-      <path d="M12 2l2.9 6.1 6.7 .9-4.9 4.6 1.2 6.7L12 17.8 6.1 20.3l1.2-6.7L2.4 9l6.7-.9L12 2z" />
     </svg>
   );
 }
@@ -244,12 +238,8 @@ export function LandingPage() {
     removeLandingRepo,
     setLandingRepos,
     launchWorkspaceWithRepos,
-    githubUser,
-    geminiApiKey,
-    openRouterApiKey,
     llmProvider,
     openGitHubModal,
-    openGeminiModal,
     openImportSheetModal,
     hydrateGitHubSession,
     restoreFromShareHashOrStorage,
@@ -259,9 +249,6 @@ export function LandingPage() {
   const [promptInput, setPromptInput] = useState('');
   const [selectedPreset, setSelectedPreset] = useState<DesignPresetId>('framer');
   const [previewSurface, setPreviewSurface] = useState<SurfaceMode>('landing');
-
-  const hasActiveAiKey =
-    llmProvider === 'openrouter' ? Boolean(openRouterApiKey) : Boolean(geminiApiKey);
 
   useEffect(() => {
     void hydrateGitHubSession();
@@ -371,98 +358,32 @@ export function LandingPage() {
       />
 
       {/* 1. Top navbar */}
-      <header className="sticky top-0 z-30 border-b border-outline bg-background/80 backdrop-blur-md">
-        <Container className="h-16 flex items-center justify-between gap-gutter-md">
-          <Link
-            to="/"
-            className="inline-flex items-center gap-2.5 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-background"
-            aria-label="RepoStitch home"
-          >
-            <span className="w-8 h-8 rounded-sm bg-surface border border-outline-strong flex items-center justify-center shadow-[0_0_16px_rgba(139,92,246,0.2)]">
-              <RepoStitchLogo size={18} />
-            </span>
-            <span className="font-headline text-title-md text-on-background tracking-tight">
-              RepoStitch
-            </span>
-          </Link>
-
-          <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-gutter-md lg:gap-gutter-lg">
-            <a
-              href="#templates"
-              className="font-label text-label-lg text-on-surface-muted hover:text-on-background transition-colors whitespace-nowrap"
-            >
-              Explore remixes
-            </a>
-            <a
-              href="#preview"
-              className="font-label text-label-lg text-on-surface-muted hover:text-on-background transition-colors whitespace-nowrap"
-            >
-              Live preview
-            </a>
-            <Link
-              to="/design"
-              className="font-label text-label-lg text-on-surface-muted hover:text-on-background transition-colors whitespace-nowrap"
-            >
-              Design system
-            </Link>
-            <span className="hidden xl:inline-flex">
-              <Badge variant="numeric" className="whitespace-nowrap" icon={<StarIcon className="w-3.5 h-3.5 text-warning" />}>
-                4.2k stars
-              </Badge>
-            </span>
-          </nav>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={openGeminiModal}
-              title="Configure OpenRouter (Nemotron) or Google Gemini API key"
-              startIcon={<StatusDot tone={hasActiveAiKey ? 'success' : 'neutral'} />}
-            >
-              <span className="hidden sm:inline">
-                {llmProvider === 'openrouter' ? 'OpenRouter' : 'AI key'}
-              </span>
-            </Button>
-
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={openGitHubModal}
-              startIcon={
-                githubUser ? (
-                  <img src={githubUser.avatarUrl} alt="" className="w-4 h-4 rounded-full" />
-                ) : (
-                  <GitHubIcon className="w-4 h-4 text-on-surface" />
-                )
-              }
-            >
-              {githubUser ? `@${githubUser.login}` : 'Connect GitHub'}
-            </Button>
-          </div>
-        </Container>
-      </header>
+      <SiteHeader />
 
       <main id="main-content" tabIndex={-1} className="flex-1 relative z-10 focus:outline-none">
         {/* 2. Hero + studio entry bar */}
-        <section className="pt-14 pb-8">
-          <Container className="flex flex-col gap-gutter-lg">
-            <div className="flex flex-col items-center gap-gutter-sm text-center max-w-2xl">
+        <section className="pt-14 pb-10">
+          <Container className="flex flex-col items-center gap-gutter-lg">
+            <div className="mx-auto flex flex-col items-center gap-gutter-sm text-center max-w-2xl framer-reveal">
               <Badge variant="outline" tone="secondary" icon={<StatusDot tone="secondary" pulse />}>
-                Framer Motion · Webflow Bento · Multi-repo WebContainers
+                Full-Stack Open Source · Live Browser Studio
               </Badge>
               <Display>
                 Stitch open-source repos into one live frontend.
               </Display>
               <Body className="text-body-lg max-w-xl text-pretty">
                 Describe what you want to build or paste GitHub repos and sheets, pick a visual
-                aesthetic, and preview the live product immediately — no backend setup.
+                aesthetic, and run the combined product live in your browser.
               </Body>
             </div>
 
             {/* Studio entry bar */}
-            <div className="w-full max-w-4xl relative mt-4 text-left">
-              <div className="relative rounded-lg bg-surface/80 backdrop-blur-md border border-outline-strong p-3 shadow-[0_0_40px_rgba(0,0,0,0.35)]">
+            <div className="w-full max-w-4xl mx-auto relative mt-2 text-left">
+              <div
+                className="pointer-events-none absolute -inset-px rounded-lg bg-gradient-to-r from-primary/35 via-secondary/25 to-primary/35 opacity-60 blur-[1px]"
+                aria-hidden="true"
+              />
+              <div className="relative rounded-lg bg-surface/90 backdrop-blur-md border border-outline-strong p-3.5 flex flex-col gap-3 shadow-[0_20px_60px_rgba(0,0,0,0.5)]">
                 {/* Row 1: prompt */}
                 <div className="flex flex-col gap-2 px-2 py-2 rounded bg-background/60 border border-outline">
                   <div className="flex items-center gap-2">
@@ -676,13 +597,13 @@ export function LandingPage() {
                 </div>
 
                 {/* Live iframe preview */}
-                <div className="lg:col-span-8 rounded-md bg-background border border-outline-strong overflow-hidden flex flex-col min-h-[420px]">
+                <div className="lg:col-span-8 rounded-md bg-background border border-outline-strong overflow-hidden flex flex-col min-h-[480px]">
                   <iframe
                     key={`${selectedPreset}-${previewSurface}-${previewRepos.map((r) => r.slug).join(',')}-${promptInput}`}
                     srcDoc={liveLandingPreviewHtml}
                     title="RepoStitch interactive preview"
                     sandbox="allow-scripts allow-forms allow-modals"
-                    className="w-full h-full flex-1 border-0 bg-background min-h-[420px]"
+                    className="w-full h-full flex-1 border-0 bg-background min-h-[480px]"
                   />
                 </div>
               </div>
@@ -736,7 +657,14 @@ export function LandingPage() {
             <SectionHeader
               title="Popular multi-repo stitches"
               description="Instant browser templates. Remix one to prefill the studio."
-              action={<Mono>Updated weekly</Mono>}
+              action={
+                <Link
+                  to="/templates"
+                  className="inline-flex items-center gap-1.5 font-label text-label-md text-secondary hover:underline whitespace-nowrap"
+                >
+                  Browse all templates →
+                </Link>
+              }
             />
             <div className="grid grid-cols-1 md:grid-cols-3 gap-gutter-lg items-stretch">
               {TEMPLATES.map((tpl) => (
@@ -789,25 +717,7 @@ export function LandingPage() {
       </main>
 
       {/* Footer */}
-      <footer className="border-t border-outline bg-background/90 relative z-10">
-        <Container className="py-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div className="flex flex-col gap-1 items-center sm:items-start">
-            <span className="font-mono text-mono-sm text-on-surface-muted">RepoStitch · MIT Open Source</span>
-            <Mono className="text-[11px]">Built with React · Vite · Tailwind · WebContainers</Mono>
-          </div>
-          <nav aria-label="Footer" className="flex items-center gap-gutter-lg">
-            <a href="#templates" className="font-label text-label-md text-on-surface-muted hover:text-on-surface transition-colors">
-              Templates
-            </a>
-            <a href="#preview" className="font-label text-label-md text-on-surface-muted hover:text-on-surface transition-colors">
-              Preview
-            </a>
-            <Link to="/design" className="font-label text-label-md text-on-surface-muted hover:text-on-surface transition-colors">
-              Design system
-            </Link>
-          </nav>
-        </Container>
-      </footer>
+      <SiteFooter />
 
       <ConnectGitHubModal />
       <ImportSheetModal />

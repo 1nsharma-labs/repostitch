@@ -6,6 +6,8 @@ node_modules
 # Build outputs
 dist
 dist-ssr
+data/
+repostitch-out/
 *.local
 *.tsbuildinfo
 

@@ -23,6 +23,7 @@ export function RepoLibrarySidebar() {
     addRepoToCanvas,
     clearCanvasRepos,
     removeInvalidCanvasRepos,
+    openInspector,
     openGitHubModal,
     openImportSheetModal,
   } = useStitchStore();
@@ -101,9 +102,9 @@ export function RepoLibrarySidebar() {
   return (
     <aside
       id="pane-sidebar"
-      className="w-full lg:w-[260px] shrink-0 border-b lg:border-b-0 lg:border-r border-outline bg-surface-muted flex flex-col justify-between"
+      className="w-full lg:w-[260px] lg:h-full lg:overflow-hidden shrink-0 border-b lg:border-b-0 lg:border-r border-outline bg-surface-muted flex flex-col justify-between"
     >
-      <div className="p-3 flex flex-col gap-3">
+      <div className="p-3 flex-1 min-h-0 flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="font-label text-label-md text-on-surface">Repo Library</h2>
           <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
@@ -185,7 +186,7 @@ export function RepoLibrarySidebar() {
         )}
 
         {/* Draggable Repository Cards */}
-        <div className="flex flex-col gap-2 max-h-[360px] overflow-y-auto pr-0.5">
+        <div className="flex flex-col gap-2 flex-1 min-h-0 max-h-[360px] lg:max-h-none overflow-y-auto pr-0.5">
           {filteredRepos.map((repo) => {
             const isLinked = workspaceRepos.some((wr) => wr.id === repo.id);
             const dotClass =
@@ -201,9 +202,10 @@ export function RepoLibrarySidebar() {
                 draggable
                 onDragStart={(e) => handleDragStart(e, repo.slug)}
                 onClick={() => {
-                  if (!isLinked) void addRepoToCanvas(repo.slug);
+                  if (isLinked) openInspector(repo.id);
+                  else void addRepoToCanvas(repo.slug);
                 }}
-                title={isLinked ? 'Linked on canvas' : 'Drag onto canvas or click to add'}
+                title={isLinked ? 'Click to inspect linked components' : 'Drag onto canvas or click to add'}
                 className={`p-2.5 rounded bg-surface border transition-colors duration-state-change ease-state-change flex items-start justify-between gap-2 cursor-grab active:cursor-grabbing ${
                   isLinked
                     ? 'border-outline-strong bg-surface-elevated/50'

@@ -7,6 +7,7 @@ import { Button, Container } from '../../design-system';
 
 const NAV_LINKS = [
   { label: 'Product', to: '/#preview' },
+  { label: 'Studio', to: '/workspace' },
   { label: 'Templates', to: '/templates' },
   { label: 'Pricing', to: '/pricing' },
   { label: 'Enterprise', to: '/enterprise' },
@@ -32,7 +33,7 @@ function CloseIcon({ className = 'w-5 h-5' }: { className?: string }) {
 export function SiteHeader() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { githubUser, geminiApiKey, openRouterApiKey, llmProvider, openGitHubModal, openGeminiModal } =
+  const { githubUser, geminiApiKey, openRouterApiKey, llmProvider, openGitHubModal, openGeminiModal, hydrateGitHubSession } =
     useStitchStore();
   const { user, signOut } = useAuthStore();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -41,6 +42,10 @@ export function SiteHeader() {
 
   const hasActiveAiKey =
     llmProvider === 'openrouter' ? Boolean(openRouterApiKey) : Boolean(geminiApiKey);
+
+  useEffect(() => {
+    void hydrateGitHubSession();
+  }, [hydrateGitHubSession]);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -238,6 +243,26 @@ export function SiteHeader() {
             <Link to="/design" className="px-3 py-2 rounded text-label-lg text-on-surface-muted hover:text-on-surface hover:bg-surface">
               Design system
             </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                openGeminiModal();
+              }}
+              className="px-3 py-2 rounded text-left text-label-lg text-on-surface-muted hover:text-on-surface hover:bg-surface"
+            >
+              AI key {hasActiveAiKey ? '(Set)' : ''}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileOpen(false);
+                openGitHubModal();
+              }}
+              className="px-3 py-2 rounded text-left text-label-lg text-on-surface-muted hover:text-on-surface hover:bg-surface"
+            >
+              {githubUser ? `@${githubUser.login}` : 'Connect GitHub'}
+            </button>
           </Container>
         </div>
       )}

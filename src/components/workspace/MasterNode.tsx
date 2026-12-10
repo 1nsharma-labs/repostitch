@@ -1,4 +1,5 @@
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
+import { useStitchStore } from '../../store/useStitchStore';
 
 export type MasterNodeData = {
   linkedCount: number;
@@ -9,8 +10,11 @@ export type MasterNodeData = {
 export type MasterFlowNode = Node<MasterNodeData, 'masterNode'>;
 
 export function MasterNode({ data }: NodeProps<MasterFlowNode>) {
+  const designPresetId = useStitchStore((s) => s.designPresetId);
+  const surfaceMode = useStitchStore((s) => s.surfaceMode);
+
   return (
-    <article className="min-w-[215px] p-3.5 rounded-md bg-surface-elevated border border-secondary shadow-[0_0_28px_rgba(6,182,212,0.18)] flex flex-col gap-2.5 relative">
+    <article className="min-w-[220px] p-3.5 rounded-md bg-surface-elevated border border-secondary shadow-[0_0_28px_rgba(6,182,212,0.18)] flex flex-col gap-2.5 relative">
       <Handle
         type="target"
         position={Position.Left}
@@ -20,14 +24,16 @@ export function MasterNode({ data }: NodeProps<MasterFlowNode>) {
         <span className="font-label text-label-md text-on-background">Stitched Frontend</span>
         <span className="w-2 h-2 rounded-full bg-success" aria-hidden="true" />
       </header>
-      <p className="font-mono text-mono-sm text-on-surface-muted">Vite + React 19 Bundle</p>
+      <p className="font-mono text-mono-sm text-on-surface-muted">
+        Vite + React · {designPresetId} · {surfaceMode}
+      </p>
       <div className="pt-2 border-t border-outline flex flex-col gap-1">
         <span className="font-mono text-mono-sm text-secondary tabular-nums">
-          {data.linkedCount} {data.linkedCount === 1 ? 'module' : 'modules'} linked ·{' '}
-          {data.selectedComponentsCount} ui
+          {data.linkedCount} {data.linkedCount === 1 ? 'repo' : 'repos'} wired ·{' '}
+          {data.selectedComponentsCount} modules
         </span>
         <span className="font-mono text-mono-sm text-on-surface-muted tabular-nums">
-          HMR {data.hmrLatencyMs}ms
+          Sync {data.hmrLatencyMs}ms
         </span>
       </div>
     </article>

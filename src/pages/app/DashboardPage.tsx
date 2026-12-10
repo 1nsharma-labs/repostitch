@@ -1,10 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { AppShell } from '../../components/layout/AppShell';
 import { useAuthStore } from '../../auth/authStore';
 import { useOrgStore, type Project } from '../../org/orgStore';
 import { useStitchStore } from '../../store/useStitchStore';
+import { checkBackendHealth } from '../../services/apiClient';
 import { getLimit, isUnlimited, PLANS } from '../../business/plans';
+import type { DesignPresetId } from '../../types/repostitch';
 import {
   Badge,
   Button,
@@ -49,11 +51,23 @@ function StatCard({ label, value, hint, tone = 'secondary' }: { label: string; v
 export function DashboardPage() {
   const navigate = useNavigate();
   const user = useAuthStore((s) => s.user);
-  const { org, projects, members, audit, addProject, deleteProject } = useOrgStore();
+  const { org, projects, members, audit, addProject, deleteProject, hydrateProjectsFromServer } = useOrgStore();
   const launchWorkspaceWithRepos = useStitchStore((s) => s.launchWorkspaceWithRepos);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [reposInput, setReposInput] = useState('shadcn/ui, open-webui');
+  const [presetId, setPresetId] = useState<DesignPresetId>('framer');
+  const [apiConnected, setApiConnected] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    void checkBackendHealth().then((health) => {
+      setApiConnected(Boolean(health));
+      if (health) {
+        void hydrateProjectsFromServer();
+      }
+    });
+  }, [hydrateProjectsFromServer]);
 
   const plan = PLANS[org.plan];
   const projectLimit = getLimit(org.plan, 'projects');
@@ -66,16 +80,31 @@ export function DashboardPage() {
 
   const createProject = () => {
     if (!name.trim()) return;
-    const project = addProject({ name, description });
+    const repoSlugs = reposInput
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const project = addProject({ name, description, repoSlugs, presetId });
     setDialogOpen(false);
     setName('');
     setDescription('');
-    void launchWorkspaceWithRepos([], [], { prompt: description || project.name });
+    setReposInput('shadcn/ui, open-webui');
+    void launchWorkspaceWithRepos(repoSlugs, [], {
+      projectTitle: project.name,
+      prompt: description || project.name,
+      presetId,
+      autoBuild: true,
+    });
     navigate('/workspace');
   };
 
   const openProject = (project: Project) => {
-    void launchWorkspaceWithRepos([], [], { prompt: project.description || project.name });
+    void launchWorkspaceWithRepos(project.repoSlugs ?? [], [], {
+      projectTitle: project.name,
+      prompt: project.description || project.name,
+      presetId: project.presetId,
+      autoBuild: true,
+    });
     navigate('/workspace');
   };
 
@@ -85,6 +114,10 @@ export function DashboardPage() {
       subtitle={`${org.name} · ${plan.name} plan · ${org.billingCycle} billing`}
       actions={
         <>
+          <Badge variant="soft" tone={apiConnected ? 'success' : 'neutral'}>
+            <StatusDot tone={apiConnected ? 'success' : 'neutral'} className="mr-1" />
+            {apiConnected ? 'API synced' : 'Local-first'}
+          </Badge>
           <Button variant="outline" size="md" onClick={() => navigate('/templates')}>
             Browse templates
           </Button>
@@ -167,7 +200,20 @@ export function DashboardPage() {
                   </Badge>
                 </div>
                 <p className="text-body-md text-on-surface-muted line-clamp-2">{project.description}</p>
-                <Mono className="text-[11px]">{project.repos} repos linked</Mono>
+                {project.repoSlugs && project.repoSlugs.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {project.repoSlugs.slice(0, 3).map((slug) => (
+                      <span
+                        key={slug}
+                        className="px-2 py-0.5 rounded bg-surface-muted border border-outline font-mono text-[11px] text-on-surface-muted"
+                      >
+                        {slug}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <Mono className="text-[11px]">{project.repos} repos linked</Mono>
+                )}
               </Card>
             ))}
 
@@ -233,6 +279,38 @@ export function DashboardPage() {
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
+          <Input
+            label="Starter repositories (comma-separated)"
+            placeholder="shadcn/ui, open-webui, excalidraw"
+            value={reposInput}
+            onChange={(e) => setReposInput(e.target.value)}
+          />
+          <div className="flex flex-col gap-1.5">
+            <span className="font-label text-label-md text-on-surface-muted">Visual aesthetic</span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  { id: 'framer', label: 'Framer Kinetic' },
+                  { id: 'webflow', label: 'Webflow Editorial' },
+                  { id: 'obsidian', label: 'Obsidian DevTool' },
+                  { id: 'dark-ops', label: 'Dark-Ops HUD' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setPresetId(item.id)}
+                  className={`px-2.5 py-1.5 rounded border font-label text-label-md text-left transition-colors ${
+                    presetId === item.id
+                      ? 'bg-primary-soft border-primary/50 text-on-primary-soft'
+                      : 'bg-surface border-outline text-on-surface-muted hover:text-on-surface'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <Mono className="text-[11px]">
             {isUnlimited(projectLimit) ? 'Unlimited projects on your plan.' : `${projects.length}/${projectLimit} projects used.`}
           </Mono>

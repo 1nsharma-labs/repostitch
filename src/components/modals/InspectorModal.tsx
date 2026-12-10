@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
+import { fetchRepoComponentSource } from '../../services/github';
 import { useStitchStore } from '../../store/useStitchStore';
 
 export function InspectorModal() {
   const {
     inspectedRepoId,
     workspaceRepos,
+    githubToken,
     closeInspector,
     toggleComponentSelection,
     setRepoBranch,
@@ -21,13 +23,75 @@ export function InspectorModal() {
 
   const [filterQuery, setFilterQuery] = useState('');
   const [previewComponentId, setPreviewComponentId] = useState<string | null>(null);
+  const [previewTab, setPreviewTab] = useState<'render' | 'source'>('render');
+  const [copiedSource, setCopiedSource] = useState(false);
+  const [fetchedSources, setFetchedSources] = useState<Record<string, string>>({});
+  const [loadingSource, setLoadingSource] = useState(false);
 
   useEffect(() => {
     if (repo) {
       setFilterQuery('');
       setPreviewComponentId(repo.components[0]?.id ?? null);
+      setPreviewTab('render');
+      setCopiedSource(false);
     }
   }, [repo?.id]);
+
+  useEffect(() => {
+    if (!repo) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeInspector();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [repo, closeInspector]);
+
+  const activePreviewComponent =
+    repo?.components.find((c) => c.id === previewComponentId) ?? repo?.components[0];
+
+  const sourceCacheKey =
+    repo && activePreviewComponent
+      ? `${repo.owner}/${repo.repo}@${repo.selectedBranch}:${activePreviewComponent.filePath}`
+      : '';
+
+  useEffect(() => {
+    if (
+      !repo ||
+      !activePreviewComponent ||
+      previewTab !== 'source' ||
+      repo.fetchStatus !== 'live' ||
+      activePreviewComponent.isPlaceholder ||
+      activePreviewComponent.filePath.startsWith('README.md#') ||
+      fetchedSources[sourceCacheKey]
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingSource(true);
+    void fetchRepoComponentSource(
+      repo.owner,
+      repo.repo,
+      repo.selectedBranch,
+      activePreviewComponent.filePath,
+      githubToken
+    )
+      .then((code) => {
+        if (!cancelled) {
+          setFetchedSources((prev) => ({ ...prev, [sourceCacheKey]: code }));
+        }
+      })
+      .catch(() => {
+        // Keep typed scaffold fallback when source fetch is unavailable
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSource(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [repo, activePreviewComponent, previewTab, sourceCacheKey, fetchedSources, githubToken]);
 
   if (!repo) return null;
 
@@ -36,8 +100,21 @@ export function InspectorModal() {
     c.filePath.toLowerCase().includes(filterQuery.trim().toLowerCase())
   );
 
-  const activePreviewComponent =
-    repo.components.find((c) => c.id === previewComponentId) ?? repo.components[0];
+  const componentIdentifier = (activePreviewComponent?.name ?? 'Module').replace(/[^a-zA-Z0-9]/g, '') || 'Module';
+  const activeSourceCode =
+    fetchedSources[sourceCacheKey] ||
+    [
+      `// Adapted from ${repo.slug} (${activePreviewComponent?.filePath ?? 'src/index.tsx'})`,
+      `export interface ${componentIdentifier}Props {`,
+      Object.entries(activePreviewComponent?.propsContract ?? {})
+        .map(([k, v]) => `  ${k}?: ${JSON.stringify(v)};`)
+        .join('\n') || '  children?: React.ReactNode;',
+      '}',
+      '',
+      `export function ${componentIdentifier}(props: ${componentIdentifier}Props) {`,
+      `  return <div data-repo="${repo.slug}">{JSON.stringify(props)}</div>;`,
+      '}',
+    ].join('\n');
 
   const selectedCount =
     repo.components.filter((c) => c.selected).length +
@@ -302,52 +379,158 @@ export function InspectorModal() {
           {/* Right Column: Isolated Mini-Preview & Props Contract */}
           <div className="lg:col-span-6 p-gutter-lg bg-background/50 flex flex-col justify-between gap-4">
             <div className="flex flex-col gap-2 flex-1">
-              <div className="flex items-center justify-between">
-                <span className="font-mono text-mono-sm text-on-surface">
-                  Isolated Preview · {activePreviewComponent?.name ?? 'Component'}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-mono-sm text-on-surface truncate">
+                  {activePreviewComponent?.name ?? 'Component'} · {activePreviewComponent?.category ?? 'ui'}
                 </span>
-                <span className="inline-flex items-center gap-1.5 font-mono text-mono-sm text-secondary">
-                  <span className="w-1.5 h-1.5 rounded-full bg-secondary" aria-hidden="true" />
-                  Live Render
-                </span>
-              </div>
-
-              <div className="flex-1 rounded-md bg-background border border-outline-strong p-4 flex flex-col justify-between gap-3 min-h-[240px]">
-                <div className="flex justify-end">
-                  <div className="max-w-[82%] px-3 py-2 rounded-md bg-surface-elevated border border-outline-strong text-body-md text-on-surface">
-                    Wire <span className="font-mono text-mono-sm text-primary">{activePreviewComponent?.name}</span> from{' '}
-                    <span className="font-mono text-mono-sm text-secondary">{repo.slug}</span> into the canvas state.
-                  </div>
-                </div>
-
-                <div className="flex items-start gap-2.5">
-                  <span
-                    className="w-6 h-6 rounded bg-primary-soft border border-primary/50 flex items-center justify-center shrink-0 mt-0.5"
-                    aria-hidden="true"
+                <div className="flex items-center gap-1 p-0.5 rounded bg-surface border border-outline">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewTab('render')}
+                    className={`px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
+                      previewTab === 'render'
+                        ? 'bg-primary text-on-primary'
+                        : 'text-on-surface-muted hover:text-on-surface'
+                    }`}
                   >
-                    <span className="material-symbols-outlined text-[14px] text-on-primary-soft">
-                      smart_toy
-                    </span>
-                  </span>
-                  <div className="flex-1 rounded-md bg-surface border border-outline p-3 flex flex-col gap-2">
-                    <p className="text-body-md text-on-surface">
-                      Connected{' '}
-                      <span className="font-mono text-mono-sm text-secondary">
-                        {activePreviewComponent?.filePath ?? 'src/components/index.tsx'}
-                      </span>{' '}
-                      to your session token stream. Ready for live preview.
-                    </p>
-                    <div className="flex items-center gap-2 pt-1">
-                      <span className="px-2 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface-muted">
-                        {repo.mockDataMode ? 'auto-mocked-api' : 'live-endpoint'}
-                      </span>
-                      <span className="font-mono text-mono-sm text-success tabular-nums">
-                        {repo.fetchStatus === 'live' ? 'GitHub Synced' : '42 tok/s'}
-                      </span>
-                    </div>
-                  </div>
+                    Live Render
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewTab('source')}
+                    className={`px-2 py-0.5 rounded-sm font-mono text-[11px] transition-colors ${
+                      previewTab === 'source'
+                        ? 'bg-primary text-on-primary'
+                        : 'text-on-surface-muted hover:text-on-surface'
+                    }`}
+                  >
+                    Source
+                  </button>
                 </div>
               </div>
+
+              {previewTab === 'source' ? (
+                <div className="flex-1 rounded-md bg-background border border-outline-strong flex flex-col min-h-[240px] max-h-[280px] overflow-hidden">
+                  <div className="px-3 py-1.5 border-b border-outline bg-surface/60 flex items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] text-on-surface-muted truncate">
+                      {activePreviewComponent?.filePath ?? 'src/components/Component.tsx'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(activeSourceCode);
+                        setCopiedSource(true);
+                        window.setTimeout(() => setCopiedSource(false), 1500);
+                      }}
+                      className="px-2 py-0.5 rounded bg-surface-elevated border border-outline font-mono text-[11px] text-secondary hover:border-secondary"
+                    >
+                      {copiedSource ? 'Copied!' : 'Copy'}
+                    </button>
+                  </div>
+                  <pre className="p-3 font-mono text-[11px] text-on-surface overflow-auto leading-relaxed flex-1">
+                    {loadingSource ? '// Fetching live source from GitHub...' : activeSourceCode}
+                  </pre>
+                </div>
+              ) : (
+                <div className="flex-1 rounded-md bg-background border border-outline-strong p-4 flex flex-col justify-between gap-3 min-h-[240px]">
+                  {activePreviewComponent?.category === 'agent' ? (
+                    <>
+                      <div className="flex justify-end">
+                        <div className="max-w-[82%] px-3 py-2 rounded-md bg-surface-elevated border border-outline-strong text-body-md text-on-surface">
+                          Wire <span className="font-mono text-mono-sm text-primary">{activePreviewComponent.name}</span> from{' '}
+                          <span className="font-mono text-mono-sm text-secondary">{repo.slug}</span> into the canvas state.
+                        </div>
+                      </div>
+                      <div className="flex items-start gap-2.5">
+                        <span className="w-6 h-6 rounded bg-primary-soft border border-primary/50 flex items-center justify-center shrink-0 mt-0.5" aria-hidden="true">
+                          <span className="material-symbols-outlined text-[14px] text-on-primary-soft">smart_toy</span>
+                        </span>
+                        <div className="flex-1 rounded-md bg-surface border border-outline p-3 flex flex-col gap-2">
+                          <p className="text-body-md text-on-surface">
+                            Connected <span className="font-mono text-mono-sm text-secondary">{activePreviewComponent.filePath}</span> to your agent stream.
+                          </p>
+                          <div className="flex items-center gap-2 pt-1">
+                            <span className="px-2 py-0.5 rounded-sm bg-surface-muted border border-outline font-mono text-mono-sm text-on-surface-muted">
+                              {repo.mockDataMode ? 'auto-mocked-sse' : 'live-endpoint'}
+                            </span>
+                            <span className="font-mono text-mono-sm text-success tabular-nums">42 tok/s</span>
+                          </div>
+                        </div>
+                      </div>
+                    </>
+                  ) : activePreviewComponent?.category === 'tool' ? (
+                    <div className="flex-1 rounded border border-outline bg-surface/60 p-3 flex flex-col justify-between gap-3 canvas-dot-grid">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-[11px] text-secondary">{activePreviewComponent.name}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-surface border border-outline font-mono text-[10px] text-on-surface-muted">Tool / MCP Node</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 my-auto">
+                        <div className="p-2.5 rounded bg-surface-elevated border border-primary/50 font-mono text-[11px] text-on-surface">Input Schema</div>
+                        <div className="p-2.5 rounded bg-surface border border-outline-strong font-mono text-[11px] text-on-surface-muted">Invoke</div>
+                        <div className="p-2.5 rounded bg-surface-elevated border border-secondary/50 font-mono text-[11px] text-secondary">Result</div>
+                      </div>
+                      <span className="font-mono text-[11px] text-on-surface-muted truncate">{activePreviewComponent.filePath}</span>
+                    </div>
+                  ) : activePreviewComponent?.category === 'api' ? (
+                    <div className="flex-1 rounded border border-outline bg-surface/60 p-3 flex flex-col justify-between gap-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-label text-label-md text-on-surface">{activePreviewComponent.name}</span>
+                        <span className="px-2 py-0.5 rounded-full bg-success/15 text-success font-mono text-[10px]">200 OK · Mocked</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="p-2 rounded bg-background border border-outline">
+                          <div className="font-mono text-[10px] text-on-surface-muted">Transport</div>
+                          <div className="font-mono text-mono-sm text-on-surface">{repo.mockDataMode ? 'In-Browser Shim' : 'REST / SSE'}</div>
+                        </div>
+                        <div className="p-2 rounded bg-background border border-outline">
+                          <div className="font-mono text-[10px] text-on-surface-muted">Layer</div>
+                          <div className="font-mono text-mono-sm text-secondary">{repo.architectureLayer}</div>
+                        </div>
+                      </div>
+                      <span className="font-mono text-[11px] text-on-surface-muted truncate">{activePreviewComponent.filePath}</span>
+                    </div>
+                  ) : activePreviewComponent?.category === 'theme' ? (
+                    <div className="flex-1 rounded border border-outline bg-surface/60 p-3 flex flex-col justify-between gap-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-label text-label-md text-on-surface">{activePreviewComponent.name}</span>
+                        <span className="font-mono text-[11px] text-secondary">Design Tokens</span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-2 my-auto">
+                        <div className="h-10 rounded bg-background border border-outline" title="#09090B" />
+                        <div className="h-10 rounded bg-surface border border-outline-strong" title="#18181B" />
+                        <div className="h-10 rounded bg-primary" title="#8B5CF6" />
+                        <div className="h-10 rounded bg-secondary" title="#06B6D4" />
+                      </div>
+                      <span className="font-mono text-[11px] text-on-surface-muted truncate">{activePreviewComponent.filePath}</span>
+                    </div>
+                  ) : (
+                    <div className="flex-1 rounded border border-outline bg-surface/60 p-3 flex flex-col justify-between gap-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-label text-label-md text-on-surface truncate">
+                          {activePreviewComponent?.name ?? 'Module'}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-primary-soft text-on-primary-soft font-mono text-[10px] uppercase">
+                          {repo.framework}
+                        </span>
+                      </div>
+                      <p className="text-body-md text-on-surface-muted">
+                        Isolated sandbox wrapper for <span className="font-mono text-mono-sm text-secondary">{activePreviewComponent?.filePath ?? 'src/index.tsx'}</span>.
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        <span className="px-2 py-0.5 rounded-sm bg-background border border-outline font-mono text-[11px] text-on-surface-muted">
+                          {repo.inheritTailwindTokens ? 'Tailwind Tokens' : 'Isolated CSS'}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-sm bg-background border border-outline font-mono text-[11px] text-secondary">
+                          {repo.mockDataMode ? 'Auto-Mocked API' : 'Live Endpoint'}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-sm bg-background border border-outline font-mono text-[11px] text-success">
+                          {repo.fetchStatus === 'live' ? 'GitHub Synced' : 'Preset Ready'}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Props & Data Contract JSON Snippet */}

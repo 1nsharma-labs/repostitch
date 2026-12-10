@@ -33,6 +33,15 @@ export function GeminiKeyModal() {
     }
   }, [isGeminiModalOpen, llmProvider, geminiApiKey, openRouterApiKey, openRouterModel]);
 
+  useEffect(() => {
+    if (!isGeminiModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeGeminiModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isGeminiModalOpen, closeGeminiModal]);
+
   if (!isGeminiModalOpen) return null;
 
   const handleSubmit = (e: FormEvent) => {

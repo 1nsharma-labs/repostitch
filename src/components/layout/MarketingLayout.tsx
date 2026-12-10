@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import { SiteHeader } from './SiteHeader';
 import { SiteFooter } from './SiteFooter';
 import { SkipLink } from './SkipLink';
+import { ConnectGitHubModal } from '../modals/ConnectGitHubModal';
+import { GeminiKeyModal } from '../modals/GeminiKeyModal';
 
 export interface MarketingLayoutProps {
   children: ReactNode;
@@ -10,7 +12,7 @@ export interface MarketingLayoutProps {
 }
 
 /**
- * Standard marketing/product page frame: sticky header, content, footer.
+ * Standard marketing/product page frame: sticky header, content, footer, and header modals.
  */
 export function MarketingLayout({ children, hideFooter = false }: MarketingLayoutProps) {
   return (
@@ -25,6 +27,8 @@ export function MarketingLayout({ children, hideFooter = false }: MarketingLayou
         {children}
       </main>
       {!hideFooter && <SiteFooter />}
+      <ConnectGitHubModal />
+      <GeminiKeyModal />
     </div>
   );
 }

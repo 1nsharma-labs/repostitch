@@ -1,4 +1,4 @@
-import { useState, type ChangeEvent } from 'react';
+import { useEffect, useState, type ChangeEvent } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
   extractGitHubReposFromText,
@@ -74,6 +74,15 @@ export function ImportSheetModal() {
   const [selectedWebUrls, setSelectedWebUrls] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isImportSheetModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeImportSheetModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isImportSheetModalOpen, closeImportSheetModal]);
 
   if (!isImportSheetModalOpen) return null;
 

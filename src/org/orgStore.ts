@@ -8,6 +8,12 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { BillingCycle, PlanId } from '../business/plans';
 import { checkSeatLimit } from '../business/plans';
+import {
+  createBackendProject,
+  deleteBackendProject,
+  fetchBackendProjects,
+} from '../services/apiClient';
+import type { DesignPresetId } from '../types/repostitch';
 
 export type Role = 'owner' | 'admin' | 'member' | 'viewer';
 export type MemberStatus = 'active' | 'invited' | 'suspended';
@@ -42,6 +48,8 @@ export interface Project {
   slug: string;
   description: string;
   repos: number;
+  repoSlugs?: string[];
+  presetId?: DesignPresetId;
   status: ProjectStatus;
   hue: number;
   updatedAt: string;
@@ -109,9 +117,20 @@ interface OrgState {
   revokeApiKey: (id: string) => void;
 
   // Projects
-  addProject: (input: { name: string; description: string; status?: ProjectStatus }) => Project;
-  updateProject: (id: string, updates: Partial<Pick<Project, 'name' | 'description' | 'status'>>) => void;
+  addProject: (input: {
+    name: string;
+    description: string;
+    status?: ProjectStatus;
+    repoSlugs?: string[];
+    presetId?: DesignPresetId;
+    repos?: number;
+  }) => Project;
+  updateProject: (
+    id: string,
+    updates: Partial<Pick<Project, 'name' | 'description' | 'status' | 'repoSlugs' | 'presetId' | 'repos'>>
+  ) => void;
   deleteProject: (id: string) => void;
+  hydrateProjectsFromServer: () => Promise<boolean>;
 
   // Enterprise security
   updateSso: (updates: Partial<SsoConfig>) => void;
@@ -213,6 +232,8 @@ const SEED_PROJECTS: Project[] = [
     slug: 'ai-agent-studio',
     description: 'Streaming chat, tool calls and a visual canvas stitched from 3 repos.',
     repos: 3,
+    repoSlugs: ['shadcn/ui', 'open-webui', 'excalidraw'],
+    presetId: 'framer',
     status: 'live',
     hue: 258,
     updatedAt: daysAgo(0.3),
@@ -224,6 +245,8 @@ const SEED_PROJECTS: Project[] = [
     slug: 'billing-portal',
     description: 'Customer-facing billing portal with role-based access and invoices.',
     repos: 2,
+    repoSlugs: ['shadcn/ui', 'better-auth'],
+    presetId: 'webflow',
     status: 'live',
     hue: 189,
     updatedAt: daysAgo(2),
@@ -235,6 +258,8 @@ const SEED_PROJECTS: Project[] = [
     slug: 'docs-playground',
     description: 'MDX documentation with an interactive component playground.',
     repos: 2,
+    repoSlugs: ['radix-ui', 'fumadocs'],
+    presetId: 'obsidian',
     status: 'draft',
     hue: 142,
     updatedAt: daysAgo(6),
@@ -454,13 +479,16 @@ export const useOrgStore = create<OrgState>()(
         });
       },
 
-      addProject: ({ name, description, status = 'draft' }) => {
+      addProject: ({ name, description, status = 'draft', repoSlugs, presetId, repos }) => {
+        const cleanSlugs = repoSlugs?.map((s) => s.trim()).filter(Boolean);
         const project: Project = {
           id: uid('proj'),
           name: name.trim() || 'Untitled project',
           slug: slugify(name),
           description: description.trim(),
-          repos: 0,
+          repos: cleanSlugs ? cleanSlugs.length : (repos ?? 0),
+          ...(cleanSlugs && cleanSlugs.length > 0 ? { repoSlugs: cleanSlugs } : {}),
+          ...(presetId ? { presetId } : {}),
           status,
           hue: Math.floor(Math.random() * 360),
           updatedAt: nowIso(),
@@ -472,6 +500,19 @@ export const useOrgStore = create<OrgState>()(
           action: 'project.created',
           target: project.slug,
           severity: 'info',
+        });
+        void createBackendProject<Project>({
+          name: project.name,
+          description: project.description,
+          repoSlugs: project.repoSlugs,
+          presetId: project.presetId,
+          status: project.status,
+        }).then((remote) => {
+          if (remote && remote.id && remote.id !== project.id) {
+            set((state) => ({
+              projects: state.projects.map((p) => (p.id === project.id ? { ...p, id: remote.id } : p)),
+            }));
+          }
         });
         return project;
       },
@@ -493,6 +534,14 @@ export const useOrgStore = create<OrgState>()(
           target: project?.slug ?? id,
           severity: 'warning',
         });
+        void deleteBackendProject(id);
+      },
+
+      hydrateProjectsFromServer: async () => {
+        const remoteProjects = await fetchBackendProjects<Project>();
+        if (!remoteProjects) return false;
+        set({ projects: remoteProjects });
+        return true;
       },
 
       updateSso: (updates) => {

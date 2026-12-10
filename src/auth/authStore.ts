@@ -9,6 +9,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { PlanId } from '../business/plans';
+import { loginWithBackend, logoutBackend, signupWithBackend } from '../services/apiClient';
 
 export type AuthProvider = 'email' | 'github' | 'google';
 
@@ -115,6 +116,7 @@ export const useAuthStore = create<AuthState>()(
           createdAt: account.createdAt,
         };
         set((state) => ({ accounts: [...state.accounts, account], user }));
+        void signupWithBackend({ name: account.name, email: account.email, password });
         return { ok: true };
       },
 
@@ -136,6 +138,7 @@ export const useAuthStore = create<AuthState>()(
           createdAt: account.createdAt,
         };
         set({ user });
+        void loginWithBackend({ email: account.email, password });
         return { ok: true };
       },
 
@@ -167,7 +170,10 @@ export const useAuthStore = create<AuthState>()(
         }));
       },
 
-      signOut: () => set({ user: null }),
+      signOut: () => {
+        set({ user: null });
+        void logoutBackend();
+      },
 
       updateProfile: (updates) =>
         set((state) => {

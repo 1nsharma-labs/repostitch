@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../../auth/authStore';
+import { useOrgStore } from '../../org/orgStore';
+import type { PlanId } from '../../business/plans';
 import { Badge, Button, Input, Mono } from '../../design-system';
 import { AuthLayout, OAuthButtons, OrDivider } from './AuthLayout';
 
@@ -15,7 +17,9 @@ export function SignupPage() {
   const [error, setError] = useState<string | null>(null);
 
   const plan = params.get('plan');
-  const planLabel = plan ? plan.charAt(0).toUpperCase() + plan.slice(1) : null;
+  const selectedPlan: PlanId | null =
+    plan === 'free' || plan === 'pro' || plan === 'team' ? plan : null;
+  const planLabel = selectedPlan ? selectedPlan.charAt(0).toUpperCase() + selectedPlan.slice(1) : null;
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
@@ -28,11 +32,17 @@ export function SignupPage() {
       setError(result.error ?? 'Unable to create your account.');
       return;
     }
+    if (selectedPlan) {
+      useOrgStore.getState().setPlan(selectedPlan);
+    }
     navigate('/dashboard', { replace: true });
   };
 
   const oauth = (provider: 'github' | 'google') => {
     signInOAuth(provider);
+    if (selectedPlan) {
+      useOrgStore.getState().setPlan(selectedPlan);
+    }
     navigate('/dashboard', { replace: true });
   };
 

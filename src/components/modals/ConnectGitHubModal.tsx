@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { GitHubIcon } from '../Logo';
 import { useStitchStore } from '../../store/useStitchStore';
 
@@ -16,6 +16,22 @@ export function ConnectGitHubModal() {
   const [showToken, setShowToken] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isGitHubModalOpen) {
+      setTokenInput(githubToken ?? '');
+      setErrorMsg(null);
+    }
+  }, [isGitHubModalOpen, githubToken]);
+
+  useEffect(() => {
+    if (!isGitHubModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeGitHubModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isGitHubModalOpen, closeGitHubModal]);
 
   if (!isGitHubModalOpen) return null;
 

@@ -1,4 +1,4 @@
-import { type FormEvent } from 'react';
+import { useEffect, type FormEvent } from 'react';
 import { DESIGN_PRESET_LIST } from '../../services/designPresets';
 import {
   DEFAULT_GEMINI_MODEL,
@@ -72,6 +72,15 @@ export function ProductBriefModal() {
     isSynthesizing,
     isGeneratingDesign,
   } = useStitchStore();
+
+  useEffect(() => {
+    if (!isBriefModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeBriefModal();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isBriefModalOpen, closeBriefModal]);
 
   if (!isBriefModalOpen) return null;
 

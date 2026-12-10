@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { RepoStitchLogo } from '../components/Logo';
 import { SkipLink } from '../components/layout/SkipLink';
 import { RepoLibrarySidebar } from '../components/workspace/RepoLibrarySidebar';
@@ -11,13 +11,24 @@ import { ConnectGitHubModal } from '../components/modals/ConnectGitHubModal';
 import { ImportSheetModal } from '../components/modals/ImportSheetModal';
 import { GeminiKeyModal } from '../components/modals/GeminiKeyModal';
 import { ProductBriefModal } from '../components/modals/ProductBriefModal';
+import { useAuthStore } from '../auth/authStore';
+import { slugify, useOrgStore } from '../org/orgStore';
 import { useStitchStore } from '../store/useStitchStore';
 import type { ViewMode } from '../types/repostitch';
 
 export function WorkspacePage() {
+  const [searchParams] = useSearchParams();
+  const isEmbed = searchParams.get('embed') === '1';
+  const user = useAuthStore((s) => s.user);
+  const { projects, addProject, updateProject } = useOrgStore();
+  const [savedNotice, setSavedNotice] = useState(false);
+
   const {
     projectTitle,
     setProjectTitle,
+    workspaceRepos,
+    designPresetId,
+    productBlueprint,
     viewMode,
     setViewMode,
     webContainerStatus,
@@ -47,6 +58,38 @@ export function WorkspacePage() {
     void bootWebContainer();
   }, [hydrateGitHubSession, restoreFromShareHashOrStorage, bootWebContainer]);
 
+  useEffect(() => {
+    if (isEmbed) {
+      setViewMode('preview');
+    }
+  }, [isEmbed, setViewMode]);
+
+  const handleSaveToDashboard = () => {
+    const slugs = workspaceRepos.map((r) => r.slug);
+    const targetSlug = slugify(projectTitle);
+    const existing = projects.find((p) => p.slug === targetSlug);
+    if (existing) {
+      updateProject(existing.id, {
+        name: projectTitle,
+        description: productBlueprint.tagline,
+        repoSlugs: slugs,
+        repos: slugs.length,
+        presetId: designPresetId,
+        status: 'live',
+      });
+    } else {
+      addProject({
+        name: projectTitle,
+        description: productBlueprint.tagline,
+        repoSlugs: slugs,
+        presetId: designPresetId,
+        status: 'live',
+      });
+    }
+    setSavedNotice(true);
+    window.setTimeout(() => setSavedNotice(false), 1800);
+  };
+
   const viewTabs: { key: ViewMode; label: string }[] = [
     { key: 'canvas', label: 'Canvas' },
     { key: 'split', label: 'Split View' },
@@ -54,7 +97,7 @@ export function WorkspacePage() {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-background text-on-background">
+    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col bg-background text-on-background">
       <SkipLink />
       <h1 className="sr-only">Stitch canvas</h1>
       {/* Top Toolbar (48px height) */}
@@ -92,7 +135,7 @@ export function WorkspacePage() {
               aria-hidden="true"
             />
             <span>
-              Browser Runtime:{' '}
+              Sandbox:{' '}
               {webContainerPhase === 'installing'
                 ? 'Installing'
                 : webContainerPhase === 'stitching'
@@ -100,7 +143,7 @@ export function WorkspacePage() {
                   : webContainerStatus === 'booting'
                     ? 'Booting'
                     : webContainerStatus === 'error'
-                      ? 'Fallback'
+                      ? 'Instant Mode'
                       : 'Ready'}
             </span>
           </span>
@@ -176,6 +219,20 @@ export function WorkspacePage() {
             </span>
           </button>
 
+          {user && (
+            <button
+              type="button"
+              onClick={handleSaveToDashboard}
+              title="Save stitch to your Dashboard projects"
+              className="hidden sm:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded bg-surface text-on-surface border border-outline font-label text-label-md transition-colors duration-state-change ease-state-change hover:border-secondary hover:bg-surface-elevated"
+            >
+              <span className="material-symbols-outlined text-[15px] text-secondary" aria-hidden="true">
+                {savedNotice ? 'check' : 'bookmark_add'}
+              </span>
+              <span className="hidden lg:inline">{savedNotice ? 'Saved' : 'Save'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={openExportModal}
@@ -215,7 +272,7 @@ export function WorkspacePage() {
           <section
             id="pane-canvas"
             aria-label="Interactive Node Canvas"
-            className="flex-[50] min-w-0 relative bg-background border-b lg:border-b-0 lg:border-r border-outline flex flex-col justify-between overflow-hidden"
+            className="flex-[50] min-w-0 lg:h-full relative bg-background border-b lg:border-b-0 lg:border-r border-outline flex flex-col justify-between overflow-hidden"
           >
             <StitchCanvas />
           </section>
